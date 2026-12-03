@@ -1192,6 +1192,7 @@ export default function App() {
           onUpdateWeight={handleUpdateWeight}
           onUpdateNominal={handleUpdateNominal}
           onClearManualNominals={handleClearManualNominals}
+          onRemoveHolding={handleRemoveHolding}
         />
 
         {/* 2. Holdings Table */}

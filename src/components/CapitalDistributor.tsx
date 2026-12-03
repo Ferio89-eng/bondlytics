@@ -1,4 +1,4 @@
-import { Minus, Plus, RotateCcw } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import type { PortfolioAnalytics } from '../types/portfolio.ts';
 import {
@@ -14,6 +14,7 @@ interface CapitalDistributorProps {
   onUpdateWeight: (id: string, weightPercent: number) => void;
   onUpdateNominal: (id: string, nominalCcy: number) => void;
   onClearManualNominals: () => void;
+  onRemoveHolding: (id: string) => void;
 }
 
 export function CapitalDistributor({
@@ -23,6 +24,7 @@ export function CapitalDistributor({
   onUpdateWeight,
   onUpdateNominal,
   onClearManualNominals,
+  onRemoveHolding,
 }: CapitalDistributorProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -276,6 +278,15 @@ export function CapitalDistributor({
                       <span className="text-[11px] font-mono tabular-nums text-slate-400">
                         {bond.isin}
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveHolding(holding.id)}
+                        title="Rimuovi strumento"
+                        aria-label={`Rimuovi ${bond.description}`}
+                        className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
 
                     <div className="text-[11px] font-mono tabular-nums text-slate-500">
