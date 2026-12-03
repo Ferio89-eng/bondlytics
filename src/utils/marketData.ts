@@ -22,8 +22,7 @@ let nodeApiPromise: Promise<boolean> | null = null;
 function prefersNodeApi(): boolean {
   if (apiBase) return true;
   if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
-  return host === 'localhost' || host === '127.0.0.1';
+  return !window.location.hostname.endsWith('github.io');
 }
 
 function withTimeout(ms: number): AbortSignal {
@@ -32,7 +31,7 @@ function withTimeout(ms: number): AbortSignal {
   return controller.signal;
 }
 
-/** Live Node API on localhost (or VITE_API_BASE). GitHub Pages stays on the JSON snapshot. */
+/** Live Node API when this page is served by it, including the VPS. GitHub Pages stays on the JSON snapshot. */
 function nodeApiReachable(): Promise<boolean> {
   if (!prefersNodeApi()) return Promise.resolve(false);
   if (!nodeApiPromise) {
