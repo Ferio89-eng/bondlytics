@@ -9,7 +9,7 @@ import type {
   PortfolioSettings,
   ScaledCashflowEvent,
 } from '../types/portfolio.ts';
-import { isTitoloDiStato, ITALIAN_MONTHS_SHORT } from './formatters.ts';
+import { ITALIAN_MONTHS_SHORT } from './formatters.ts';
 
 interface TimedFlow {
   timeMs: number;
@@ -46,97 +46,6 @@ function subtractMonthsIso(isoDate: string, months: number): string {
   const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
   const dd = String(clampedDay).padStart(2, '0');
   return `${yy}-${mm}-${dd}`;
-}
-
-function parseIsoParts(isoDate: string): { y: number; m: number; d: number } | null {
-  const match = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return null;
-  return {
-    y: Number.parseInt(match[1], 10),
-    m: Number.parseInt(match[2], 10),
-    d: Number.parseInt(match[3], 10),
-  };
-}
-
-/** Day count for 30/360 US and 30E/360, used when the bond convention is not ACT/ACT. */
-function days30_360(startIso: string, endIso: string, european: boolean): number {
-  const start = parseIsoParts(startIso);
-  const end = parseIsoParts(endIso);
-  if (!start || !end) return 0;
-
-  let d1 = start.d;
-  let d2 = end.d;
-  if (european) {
-    if (d1 === 31) d1 = 30;
-    if (d2 === 31) d2 = 30;
-  } else {
-    if (d1 === 31) d1 = 30;
-    if (d2 === 31 && d1 === 30) d2 = 30;
-  }
-
-  return (end.y - start.y) * 360 + (end.m - start.m) * 30 + (d2 - d1);
-}
-
-function accrualFraction(
-  bond: BondData,
-  prevIso: string,
-  purchaseIso: string,
-  nextIso: string
-): number {
-  const convention = (bond.accrualConvention || '').toUpperCase().replace(/\s+/g, '');
-  const uses360 =
-    convention.includes('30/360') ||
-    convention.includes('30E/360') ||
-    convention.includes('360/360');
-
-  if (uses360) {
-    const european = convention.includes('30E');
-    const elapsed = days30_360(prevIso, purchaseIso, european);
-    const total = Math.max(1, days30_360(prevIso, nextIso, european));
-    return Math.max(0, Math.min(1, elapsed / total));
-  }
-
-  const prevMs = isoToTimeMs(prevIso);
-  const nextMs = isoToTimeMs(nextIso);
-  const purchMs = isoToTimeMs(purchaseIso);
-  const totalPeriodMs = Math.max(86400000, nextMs - prevMs);
-  const elapsedMs = Math.max(0, Math.min(totalPeriodMs, purchMs - prevMs));
-  return elapsedMs / totalPeriodMs;
-}
-
-function dayCountFraction(
-  convention: string,
-  startIso: string,
-  pointIso: string,
-  endIso: string
-): number {
-  return accrualFraction(
-    { accrualConvention: convention } as BondData,
-    startIso,
-    pointIso,
-    endIso
-  );
-}
-
-/** Tax on the issuance discount for the base quantity. Zero when the bond is not issued below par. */
-function issuanceDiscountTax(bond: BondData): number {
-  if (!(bond.issuePrice > 0) || !(bond.redemptionPrice > bond.issuePrice)) return 0;
-  if (!(bond.baseQuantity > 0) || !(bond.taxRate > 0)) return 0;
-  const discount =
-    ((bond.redemptionPrice - bond.issuePrice) / 100) * bond.baseQuantity;
-  return discount * (bond.taxRate / 100);
-}
-
-function unitsPerEur(currency: string, rates: Record<string, number>): number {
-  if (!currency || currency === 'EUR') return 1;
-  const rate = rates[currency];
-  if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) return rate;
-  return 0;
-}
-
-function toEurAmount(amount: number, unitsPerOneEur: number): number {
-  if (!(unitsPerOneEur > 0) || !Number.isFinite(amount)) return 0;
-  return amount / unitsPerOneEur;
 }
 
 function getFrequencyMonths(bond: BondData): number {
@@ -269,30 +178,15 @@ export function buildCashflowsForPurchaseDate(
   // Compute accrued interest (rateo) at purchaseIsoDate
   let rateoGrossAbs = 0;
   if (nextCoupon && prevCouponIso < nextCoupon.isoDate) {
-    const fraction = accrualFraction(
-      bond,
-      prevCouponIso,
-      cleanPurchaseIso,
-      nextCoupon.isoDate
-    );
-    rateoGrossAbs = nextCoupon.gross * fraction;
+    const prevMs = isoToTimeMs(prevCouponIso);
+    const nextMs = isoToTimeMs(nextCoupon.isoDate);
+    const purchMs = isoToTimeMs(cleanPurchaseIso);
+    const totalPeriodMs = Math.max(86400000, nextMs - prevMs);
+    const elapsedMs = Math.max(0, Math.min(totalPeriodMs, purchMs - prevMs));
+    rateoGrossAbs = nextCoupon.gross * (elapsedMs / totalPeriodMs);
   }
   const rateoTaxCredit = rateoGrossAbs * (bond.taxRate / 100);
   const principalOutAbs = (bond.settlementPrice / 100) * bond.baseQuantity;
-
-  const parsedIssueIso = italianDateToIso(bond.issueDate);
-  const totalDisaggioTax = issuanceDiscountTax(bond);
-  const disaggioComputed = Boolean(parsedIssueIso && bond.maturityIsoDate && totalDisaggioTax > 0);
-  const disaggioFraction = disaggioComputed
-    ? dayCountFraction(
-        bond.disaggioConvention || bond.accrualConvention,
-        parsedIssueIso,
-        cleanPurchaseIso,
-        bond.maturityIsoDate
-      )
-    : 0;
-  const disaggioCredit = totalDisaggioTax * disaggioFraction;
-  const disaggioDebit = Math.max(0, totalDisaggioTax - disaggioCredit);
 
   const rebuilt: BondCashflow[] = [
     {
@@ -342,37 +236,18 @@ export function buildCashflowsForPurchaseDate(
     }
   }
 
-  if (disaggioCredit > 0.005) {
-    rebuilt.push({
-      date: purchaseDateIt,
-      isoDate: cleanPurchaseIso,
-      description: 'Credito disaggio',
-      amount: disaggioCredit,
-      category: 'disaggio_credit',
-    });
-  }
-
-  // Keep maturity flows. Disaggio debit is recomputed for the new purchase date.
+  // Keep maturity flows (redemption, disaggio, capital gain tax)
   for (const cf of bond.cashflows) {
-    if (cf.category === 'principal_in' || cf.category === 'capital_gain_tax') {
-      rebuilt.push(cf);
-    } else if (cf.category === 'disaggio_debit' && !disaggioComputed) {
+    if (
+      cf.category === 'principal_in' ||
+      cf.category === 'disaggio_debit' ||
+      cf.category === 'capital_gain_tax'
+    ) {
       rebuilt.push(cf);
     }
   }
 
-  if (disaggioComputed && disaggioDebit > 0.005 && bond.maturityIsoDate) {
-    rebuilt.push({
-      date: bond.maturityDate || isoToItalianDate(bond.maturityIsoDate),
-      isoDate: bond.maturityIsoDate,
-      description: 'Addebito disaggio di emissione',
-      amount: -disaggioDebit,
-      category: 'disaggio_debit',
-    });
-  }
-
-  const unitSettlementCcy =
-    principalOutAbs + rateoGrossAbs - rateoTaxCredit - disaggioCredit;
+  const unitSettlementCcy = principalOutAbs + rateoGrossAbs - rateoTaxCredit;
 
   return {
     effectivePurchaseIsoDate: cleanPurchaseIso,
@@ -472,8 +347,9 @@ export function calculateNominalPurchaseCost(
   totalCostEur: number;
 } {
   const { bond } = holding;
-  const fxUnitsPerEur = unitsPerEur(bond.currency, settings.fxRates);
-  const toEur = (amt: number) => toEurAmount(amt, fxUnitsPerEur);
+  const fxUnitsPerEur =
+    bond.currency === 'EUR' ? 1 : settings.fxRates[bond.currency] || 1.08;
+  const toEur = (amt: number) => amt / fxUnitsPerEur;
 
   const { unitSettlementCcy } = buildCashflowsForPurchaseDate(
     bond,
@@ -545,8 +421,9 @@ export function calculatePortfolioAnalytics(
 
   for (const holding of holdings) {
     const { bond } = holding;
-    const fxUnitsPerEur = unitsPerEur(bond.currency, settings.fxRates);
-    const toEur = (amtInBondCcy: number) => toEurAmount(amtInBondCcy, fxUnitsPerEur);
+    const fxUnitsPerEur =
+      bond.currency === 'EUR' ? 1 : settings.fxRates[bond.currency] || 1.08;
+    const toEur = (amtInBondCcy: number) => amtInBondCcy / fxUnitsPerEur;
 
     const { effectivePurchaseIsoDate, cashflows, unitSettlementCcy } =
       buildCashflowsForPurchaseDate(
@@ -602,10 +479,6 @@ export function calculatePortfolioAnalytics(
     const holdingRealFlows: TimedFlow[] = [];
 
     for (const cf of cashflows) {
-      // Source pages often include a zero (or page-level) commission line.
-      // Broker fees are applied once, from the user's commission setting.
-      if (cf.category === 'commission_out') continue;
-
       const scaledEur = toEur(cf.amount * scaleFactor);
       const timeMs = isoToTimeMs(cf.isoDate);
       const [yearStr, monthStr] = cf.isoDate.split('-');
@@ -710,11 +583,7 @@ export function calculatePortfolioAnalytics(
 
     // Annual Imposta di Bollo (0.20% per annum on market value)
     let holdingBolloEur = 0;
-    if (
-      settings.includeBollo &&
-      settlementOutlayEur > 0 &&
-      !isTitoloDiStato(bond.description, bond.isin)
-    ) {
+    if (settings.includeBollo && settlementOutlayEur > 0) {
       const startYear =
         Number.parseInt(effectivePurchaseIsoDate.slice(0, 4), 10) || 2026;
       const endYear =
@@ -857,17 +726,6 @@ export function calculatePortfolioAnalytics(
     ) {
       row.otherTaxesEur += Math.abs(ev.amountEur);
     }
-  }
-
-  for (const [yr, bollo] of bolloByYear) {
-    if (annualMap.has(yr)) continue;
-    annualMap.set(yr, {
-      grossCouponsEur: 0,
-      couponTaxesEur: 0,
-      principalRepaidEur: 0,
-      otherTaxesEur: 0,
-      bolloEur: bollo,
-    });
   }
 
   const sortedYears = Array.from(annualMap.keys()).sort((a, b) => a - b);

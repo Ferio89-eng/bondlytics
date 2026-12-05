@@ -1,4 +1,4 @@
-import { Minus, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { Minus, Plus, RotateCcw, Scale, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { PortfolioAnalytics } from '../types/portfolio.ts';
 import {
@@ -13,8 +13,11 @@ interface CapitalDistributorProps {
   onToggleAutoRebalance: (enabled: boolean) => void;
   onUpdateWeight: (id: string, weightPercent: number) => void;
   onUpdateNominal: (id: string, nominalCcy: number) => void;
+  onUpdatePurchaseDate: (id: string, purchaseIsoDate: string) => void;
   onClearManualNominals: () => void;
-  onRemoveHolding: (id: string) => void;
+  onEqualizeWeights: () => void;
+  onUndoEqualize: () => void;
+  canUndoEqualize: boolean;
 }
 
 export function CapitalDistributor({
@@ -23,8 +26,11 @@ export function CapitalDistributor({
   onToggleAutoRebalance,
   onUpdateWeight,
   onUpdateNominal,
+  onUpdatePurchaseDate,
   onClearManualNominals,
-  onRemoveHolding,
+  onEqualizeWeights,
+  onUndoEqualize,
+  canUndoEqualize,
 }: CapitalDistributorProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
@@ -71,25 +77,57 @@ export function CapitalDistributor({
   return (
     <section
       id="distribuzione"
-      className="scroll-mt-20 bg-white border border-slate-200 rounded-xl p-6 space-y-6"
+      className="scroll-mt-20 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-6 space-y-6"
     >
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <h3 className="text-base font-semibold text-slate-900">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white">
             Distribuzione Capitale e Simulatore Acquisto
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Modifica le percentuali di allocazione o il nominale da acquistare per calcolare il costo reale dal prezzo del link
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
-          <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          {holdings.length > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={onEqualizeWeights}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Scale className="w-3.5 h-3.5" />
+                <span>Equidistribuisci</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (canUndoEqualize) onUndoEqualize();
+                }}
+                title={
+                  canUndoEqualize
+                    ? 'Torna ai pesi precedenti all’equidistribuzione'
+                    : 'Disponibile dopo aver premuto Equidistribuisci'
+                }
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                  canUndoEqualize
+                    ? 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer'
+                    : 'text-slate-400 dark:text-slate-500 bg-slate-50/60 dark:bg-slate-800/40 border-slate-200/80 dark:border-slate-800 cursor-default'
+                }`}
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+                <span>Ripristina Precedenti</span>
+              </button>
+            </>
+          )}
+
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 cursor-pointer ml-1">
             <input
               type="checkbox"
               checked={autoRebalance100}
               onChange={(e) => onToggleAutoRebalance(e.target.checked)}
-              className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+              className="rounded border-slate-300 dark:border-slate-600 text-teal-700 focus:ring-teal-600"
             />
             <span>Mantieni somma al 100%</span>
           </label>
@@ -98,7 +136,7 @@ export function CapitalDistributor({
             <button
               type="button"
               onClick={onClearManualNominals}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Torna a calcolo da %</span>
@@ -108,7 +146,7 @@ export function CapitalDistributor({
       </div>
 
       {holdings.length === 0 ? (
-        <div className="py-10 text-center text-sm text-slate-500">
+        <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400">
           Aggiungi almeno uno strumento per configurare la distribuzione del capitale.
         </div>
       ) : (
@@ -130,7 +168,8 @@ export function CapitalDistributor({
                     cy={center}
                     r={radius}
                     fill="none"
-                    stroke="#f1f5f9"
+                    stroke="currentColor"
+                    className="text-slate-100 dark:text-slate-800"
                     strokeWidth={strokeWidth}
                   />
                   {segments.map(({ hc, dashLength, dashOffset }) => {
@@ -157,12 +196,12 @@ export function CapitalDistributor({
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
-                  <span className="text-[11px] font-medium text-slate-500 truncate max-w-[144px]">
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[144px]">
                     {hoveredItem
                       ? hoveredItem.holding.bond.isin
                       : 'Costo Acquisto'}
                   </span>
-                  <span className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                  <span className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
                     {hoveredItem
                       ? formatEur(hoveredItem.totalInitialCostEur, 0)
                       : formatEur(totalCostWithComm, 0)}
@@ -170,8 +209,8 @@ export function CapitalDistributor({
                   <span
                     className={`text-[11px] font-mono tabular-nums mt-0.5 ${
                       !hoveredItem && deltaCap < -1
-                        ? 'text-rose-700'
-                        : 'text-teal-700'
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : 'text-teal-700 dark:text-teal-400'
                     }`}
                   >
                     {hoveredItem
@@ -188,16 +227,16 @@ export function CapitalDistributor({
             </div>
 
             {/* Proportional stacked progress bar */}
-            <div className="space-y-2 pt-2 border-t border-slate-100">
+            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-600">Impiego sul Capitale Target</span>
-                <span className="font-mono tabular-nums font-semibold text-slate-900">
+                <span className="text-slate-600 dark:text-slate-300">Impiego sul Capitale Target</span>
+                <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
                   {targetCap > 0
                     ? formatPercent((totalCostWithComm / targetCap) * 100, 1)
                     : '0,0%'}
                 </span>
               </div>
-              <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden flex">
+              <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex">
                 {holdings.map((hc) => {
                   const pctOfTarget =
                     targetCap > 0
@@ -220,24 +259,24 @@ export function CapitalDistributor({
               </div>
               <div className="grid grid-cols-3 gap-2 pt-2 text-xs">
                 <div>
-                  <div className="text-[11px] text-slate-500">Capitale Target</div>
-                  <div className="font-mono tabular-nums font-semibold text-slate-900">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Capitale Target</div>
+                  <div className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
                     {formatEur(targetCap, 0)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500">Costo Totale</div>
-                  <div className="font-mono tabular-nums font-semibold text-slate-900">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">Costo Totale</div>
+                  <div className="font-mono tabular-nums font-semibold text-slate-900 dark:text-white">
                     {formatEur(totalCostWithComm, 0)}
                   </div>
                 </div>
                 <div>
-                  <div className="text-[11px] text-slate-500">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
                     {deltaCap >= 0 ? 'Residuo' : 'Eccedenza'}
                   </div>
                   <div
                     className={`font-mono tabular-nums font-semibold ${
-                      deltaCap >= 0 ? 'text-teal-700' : 'text-rose-700'
+                      deltaCap >= 0 ? 'text-teal-700 dark:text-teal-400' : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
                     {formatEur(Math.abs(deltaCap), 0)}
@@ -248,12 +287,14 @@ export function CapitalDistributor({
           </div>
 
           {/* Right: Per-Instrument Sliders + Nominal Steppers + Cost Readout */}
-          <div className="lg:col-span-7 divide-y divide-slate-100 border border-slate-200 rounded-xl">
+          <div className="lg:col-span-7 divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
             {holdings.map((hc) => {
-              const { holding } = hc;
+              const { holding, effectivePurchaseIsoDate } = hc;
               const { bond } = holding;
               const minLot = Math.max(1, bond.minLot || 1000);
               const isManual = typeof holding.manualNominalCcy === 'number';
+              const isCustomDate =
+                effectivePurchaseIsoDate !== bond.settlementIsoDate;
               const isHovered = hoveredId === holding.id;
 
               return (
@@ -262,7 +303,7 @@ export function CapitalDistributor({
                   onMouseEnter={() => setHoveredId(holding.id)}
                   onMouseLeave={() => setHoveredId(null)}
                   className={`p-4 space-y-3 transition-colors ${
-                    isHovered ? 'bg-slate-50/80' : 'bg-white'
+                    isHovered ? 'bg-slate-50/80 dark:bg-slate-800/70' : 'bg-white dark:bg-slate-900'
                   }`}
                 >
                   {/* Instrument Header */}
@@ -272,41 +313,32 @@ export function CapitalDistributor({
                         className="w-2.5 h-2.5 rounded-sm shrink-0"
                         style={{ backgroundColor: holding.color }}
                       />
-                      <span className="text-xs font-semibold text-slate-900 truncate">
+                      <span className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                         {bond.description}
                       </span>
-                      <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      <span className="text-[11px] font-mono tabular-nums text-slate-400 dark:text-slate-500">
                         {bond.isin}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveHolding(holding.id)}
-                        title="Rimuovi strumento"
-                        aria-label={`Rimuovi ${bond.description}`}
-                        className="p-1.5 text-slate-500 hover:text-rose-700 hover:bg-rose-50 rounded-md transition-colors cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
                     </div>
 
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500">
-                      Prezzo link: <strong className="text-slate-800">{formatNumber(bond.settlementPrice, 3)}</strong>
+                    <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                      Prezzo: <strong className="text-slate-800 dark:text-slate-100">{formatNumber(bond.settlementPrice, 3)}</strong>
                       {' · '}
                       Lotto {formatNumber(minLot, 0)} {bond.currency}
                     </div>
                   </div>
 
-                  {/* Interactive Controls: Weight Slider + Nominal Stepper */}
-                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                  {/* Interactive Controls: Weight Slider + Nominal Stepper + Purchase Date */}
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
                     {/* % Distribution Slider & Input */}
-                    <div className="sm:col-span-7 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-slate-600">
-                        <span>Quota distribuzione (%)</span>
-                        <span className="font-mono tabular-nums text-slate-500">
+                    <div className="sm:col-span-5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
+                        <span>Quota (%)</span>
+                        <span className="font-mono tabular-nums text-slate-500 dark:text-slate-400">
                           Effettiva: {formatPercent(hc.effectiveWeightPercent, 1)}
                         </span>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-2.5">
                         <input
                           type="range"
                           min={0}
@@ -317,9 +349,9 @@ export function CapitalDistributor({
                             onUpdateWeight(holding.id, Number(e.target.value))
                           }
                           aria-label={`Percentuale distribuzione ${bond.description}`}
-                          className="flex-1 workstation-slider"
+                          className="flex-1 min-w-0 workstation-slider"
                         />
-                        <div className="relative w-20 shrink-0">
+                        <div className="relative w-[74px] shrink-0">
                           <input
                             type="number"
                             min={0}
@@ -336,9 +368,9 @@ export function CapitalDistributor({
                               );
                             }}
                             aria-label={`Valore percentuale ${bond.description}`}
-                            className="w-full pl-2 pr-6 py-1.5 text-right text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                            className="w-full pl-2 pr-5 py-1.5 text-right text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
                           />
-                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400">
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-mono text-slate-400 dark:text-slate-500">
                             %
                           </span>
                         </div>
@@ -346,14 +378,14 @@ export function CapitalDistributor({
                     </div>
 
                     {/* Direct Nominal Control */}
-                    <div className="sm:col-span-5 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] text-slate-600">
+                    <div className="sm:col-span-4 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
                         <span>
                           Nominale ({bond.currency})
                           {isManual ? ' · manuale' : ''}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() =>
@@ -363,7 +395,7 @@ export function CapitalDistributor({
                             )
                           }
                           title={`Riduci di ${formatNumber(minLot, 0)} ${bond.currency}`}
-                          className="p-1.5 text-slate-600 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+                          className="p-1.5 text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
                         >
                           <Minus className="w-3.5 h-3.5" />
                         </button>
@@ -380,7 +412,7 @@ export function CapitalDistributor({
                             );
                           }}
                           aria-label={`Nominale da acquistare ${bond.description}`}
-                          className="flex-1 min-w-0 px-2.5 py-1.5 text-right text-xs font-mono tabular-nums font-semibold text-slate-900 bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                          className="flex-1 min-w-0 px-2 py-1.5 text-right text-xs font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
                         />
                         <button
                           type="button"
@@ -391,35 +423,70 @@ export function CapitalDistributor({
                             )
                           }
                           title={`Aumenta di ${formatNumber(minLot, 0)} ${bond.currency}`}
-                          className="p-1.5 text-slate-600 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors cursor-pointer"
+                          className="p-1.5 text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer shrink-0"
                         >
                           <Plus className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
+
+                    {/* Purchase Date Control */}
+                    <div className="sm:col-span-3 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-slate-600 dark:text-slate-300">
+                        <span>Data Acquisto</span>
+                        {isCustomDate && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdatePurchaseDate(
+                                holding.id,
+                                bond.settlementIsoDate
+                              )
+                            }
+                            title={`Ripristina data di regolamento (${bond.settlementDate})`}
+                            className="text-[10px] text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                      <input
+                        type="date"
+                        value={effectivePurchaseIsoDate}
+                        max={bond.maturityIsoDate || undefined}
+                        onChange={(e) =>
+                          onUpdatePurchaseDate(
+                            holding.id,
+                            e.target.value || bond.settlementIsoDate
+                          )
+                        }
+                        aria-label={`Data acquisto ${bond.description}`}
+                        className="w-full px-2 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+                      />
+                    </div>
                   </div>
 
                   {/* Associated Purchase Cost Readout */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono tabular-nums text-slate-500">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                     <div>
                       Corso secco:{' '}
-                      <span className="text-slate-800">
+                      <span className="text-slate-800 dark:text-slate-200">
                         {formatEur(hc.cleanPrincipalEur)}
                       </span>
                       {' · '}
                       Rateo netto:{' '}
-                      <span className="text-slate-800">
+                      <span className="text-slate-800 dark:text-slate-200">
                         {formatEur(hc.accruedNetEur)}
                       </span>
                       {' · '}
                       Comm.:{' '}
-                      <span className="text-rose-700">
+                      <span className="text-rose-700 dark:text-rose-400">
                         {formatEur(hc.commissionEur)}
                       </span>
                     </div>
-                    <div className="text-xs font-semibold text-slate-900">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-white">
                       Costo acquisto:{' '}
-                      <span className="text-teal-700">
+                      <span className="text-teal-700 dark:text-teal-400">
                         {formatEur(hc.totalInitialCostEur)}
                       </span>
                     </div>

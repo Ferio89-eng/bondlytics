@@ -92,40 +92,14 @@ function toTitleCase(str: string): string {
     .join(' ');
 }
 
-const SOVEREIGN_RULES: [RegExp, string][] = [
-  [/^(ROMANIA|ROMANIAN)\b/, 'Romania'],
-  [/^(UNGHERIA|HUNGARY|HUNGARIAN)\b/, 'Ungheria'],
-  [/^(FRANCIA|FRANCE|OAT|BTAN)\b/, 'Francia'],
-  [/^(GERMANIA|GERMANY|BUND|BOBL|SCHATZ)\b/, 'Germania'],
-  [/^(SPAGNA|SPAIN|BONOS|OBLIGACIONES)\b/, 'Spagna'],
-  [/^(PORTOGALLO|PORTUGAL)\b/, 'Portogallo'],
-  [/^(AUSTRIA|REPUBLIC OF AUSTRIA)\b/, 'Austria'],
-  [/^(BELGIO|BELGIUM|OLO)\b/, 'Belgio'],
-  [/^(OLANDA|PAESI BASSI|NETHERLANDS)\b/, 'Paesi Bassi'],
-  [/^(POLONIA|POLAND)\b/, 'Polonia'],
-  [/^(GRECIA|GREECE)\b/, 'Grecia'],
-  [/^(BULGARIA)\b/, 'Bulgaria'],
-  [/^(CROAZIA|CROATIA)\b/, 'Croazia'],
-  [/^(IRLANDA|IRELAND)\b/, 'Irlanda'],
-  [/^(FINLANDIA|FINLAND)\b/, 'Finlandia'],
-  [/^(SLOVACCHIA|SLOVAKIA)\b/, 'Slovacchia'],
-  [/^(SLOVENIA)\b/, 'Slovenia'],
-  [/^(LETTONIA|LATVIA)\b/, 'Lettonia'],
-  [/^(LITUANIA|LITHUANIA)\b/, 'Lituania'],
-  [/^(ESTONIA)\b/, 'Estonia'],
-  [/^(TURCHIA|TURKEY|TURKIYE)\b/, 'Turchia'],
-  [/^(MESSICO|MEXICO)\b/, 'Messico'],
-  [/^(BRASILE|BRAZIL)\b/, 'Brasile'],
-  [/^(US TREASURY|T-NOTE|T-BOND|USA|UNITED STATES)\b/, 'Stati Uniti'],
-  [/^(UK|GILT|UNITED KINGDOM)\b/, 'Regno Unito'],
-  [/^(SVIZZERA|SWITZERLAND)\b/, 'Svizzera'],
-  [/^(NORVEGIA|NORWAY)\b/, 'Norvegia'],
-  [/^(SVEZIA|SWEDEN)\b/, 'Svezia'],
-];
-
-/** Government bond (titolo di Stato), Italian or foreign. Corporates and supranationals return null. */
-export function sovereignIssuerName(description: string): string | null {
+/**
+ * Extracts normalized issuer / sovereign name from a SimpleToolsForInvestors bond description & ISIN.
+ */
+export function extractIssuerName(description: string, isin = ''): string {
   const upper = description.trim().toUpperCase();
+  const upperIsin = isin.trim().toUpperCase();
+
+  // Italian sovereigns
   if (
     /^(BTP|BOT|CCT|CTZ)\b/.test(upper) ||
     upper.startsWith('ITALIA') ||
@@ -134,27 +108,8 @@ export function sovereignIssuerName(description: string): string | null {
   ) {
     return 'Italia';
   }
-  for (const [pattern, label] of SOVEREIGN_RULES) {
-    if (pattern.test(upper)) return label;
-  }
-  return null;
-}
 
-export function isTitoloDiStato(description: string, _isin = ''): boolean {
-  return sovereignIssuerName(description) !== null;
-}
-
-/**
- * Extracts normalized issuer / sovereign name from a SimpleToolsForInvestors bond description & ISIN.
- */
-export function extractIssuerName(description: string, isin = ''): string {
-  const upper = description.trim().toUpperCase();
-  const upperIsin = isin.trim().toUpperCase();
-
-  const sovereign = sovereignIssuerName(description);
-  if (sovereign) return sovereign;
-
-  // European Union / Supranationals are not titoli di Stato.
+  // European Union / Supranationals
   if (
     /^EU\b/.test(upper) ||
     upper.startsWith('EUROPEAN UNION') ||
@@ -166,6 +121,44 @@ export function extractIssuerName(description: string, isin = ''): string {
   }
   if (/^(BEI|EIB)\b/.test(upper) || upper.startsWith('EUROPEAN INVESTMENT BANK')) {
     return 'BEI';
+  }
+
+  // Known sovereigns & countries
+  const countryRules: [RegExp, string][] = [
+    [/^(ROMANIA|ROMANIAN)\b/, 'Romania'],
+    [/^(UNGHERIA|HUNGARY|HUNGARIAN)\b/, 'Ungheria'],
+    [/^(FRANCIA|FRANCE|OAT|BTAN)\b/, 'Francia'],
+    [/^(GERMANIA|GERMANY|BUND|BOBL|SCHATZ)\b/, 'Germania'],
+    [/^(SPAGNA|SPAIN|BONOS|OBLIGACIONES)\b/, 'Spagna'],
+    [/^(PORTOGALLO|PORTUGAL)\b/, 'Portogallo'],
+    [/^(AUSTRIA|REPUBLIC OF AUSTRIA)\b/, 'Austria'],
+    [/^(BELGIO|BELGIUM|OLO)\b/, 'Belgio'],
+    [/^(OLANDA|PAESI BASSI|NETHERLANDS)\b/, 'Paesi Bassi'],
+    [/^(POLONIA|POLAND)\b/, 'Polonia'],
+    [/^(GRECIA|GREECE)\b/, 'Grecia'],
+    [/^(BULGARIA)\b/, 'Bulgaria'],
+    [/^(CROAZIA|CROATIA)\b/, 'Croazia'],
+    [/^(IRLANDA|IRELAND)\b/, 'Irlanda'],
+    [/^(FINLANDIA|FINLAND)\b/, 'Finlandia'],
+    [/^(SLOVACCHIA|SLOVAKIA)\b/, 'Slovacchia'],
+    [/^(SLOVENIA)\b/, 'Slovenia'],
+    [/^(LETTONIA|LATVIA)\b/, 'Lettonia'],
+    [/^(LITUANIA|LITHUANIA)\b/, 'Lituania'],
+    [/^(ESTONIA)\b/, 'Estonia'],
+    [/^(TURCHIA|TURKEY|TURKIYE)\b/, 'Turchia'],
+    [/^(MESSICO|MEXICO)\b/, 'Messico'],
+    [/^(BRASILE|BRAZIL)\b/, 'Brasile'],
+    [/^(US TREASURY|T-NOTE|T-BOND|USA|UNITED STATES)\b/, 'Stati Uniti'],
+    [/^(UK|GILT|UNITED KINGDOM)\b/, 'Regno Unito'],
+    [/^(SVIZZERA|SWITZERLAND)\b/, 'Svizzera'],
+    [/^(NORVEGIA|NORWAY)\b/, 'Norvegia'],
+    [/^(SVEZIA|SWEDEN)\b/, 'Svezia'],
+  ];
+
+  for (const [pattern, label] of countryRules) {
+    if (pattern.test(upper)) {
+      return label;
+    }
   }
 
   // Fallback for corporate or other bonds: strip date (DD/MM/YYYY or DD/MM/YY) and coupon onwards

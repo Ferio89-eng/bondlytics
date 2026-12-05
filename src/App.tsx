@@ -1,10 +1,16 @@
 import {
   AlertCircle,
+  ArrowLeft,
+  Check,
   Link2,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
   Plus,
   RefreshCw,
-  RotateCcw,
-  SlidersHorizontal,
+  Sun,
+  X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CapitalDistributor } from './components/CapitalDistributor.tsx';
@@ -12,8 +18,13 @@ import { CashflowLedger } from './components/CashflowLedger.tsx';
 import { CompositionCharts } from './components/CompositionCharts.tsx';
 import { CouponCharts } from './components/CouponCharts.tsx';
 import { HoldingsTable } from './components/HoldingsTable.tsx';
+import { InvestmentPortfoliosSection } from './components/InvestmentPortfoliosSection.tsx';
 import { PerformanceCostsPanel } from './components/PerformanceCostsPanel.tsx';
-import { PortfolioManagerBar } from './components/PortfolioManagerBar.tsx';
+import {
+  APP_VIEW_META,
+  type AppView,
+  SidebarDrawer,
+} from './components/SidebarDrawer.tsx';
 import type {
   BondData,
   PortfolioHolding,
@@ -26,15 +37,19 @@ import {
   formatPercent,
   PORTFOLIO_PALETTE,
 } from './utils/formatters.ts';
-import { fetchBondsBatch, fetchFxQuote } from './utils/marketData.ts';
 import {
   calculateNominalPurchaseCost,
   calculatePortfolioAnalytics,
 } from './utils/portfolioMath.ts';
+import {
+  derivePortfolioNameFromFilename,
+  parsePortfolioCsv,
+  reconstructImportedPortfolio,
+} from './utils/csvPortfolioImport.ts';
 
 const PORTFOLIOS_STORAGE_KEY = 'bondlytics_portfolios_v2';
-// Previous app key, read only so an existing browser portfolio can be migrated.
 const LEGACY_STORAGE_KEY = 'cedolapro_portfolio_state_v1';
+const THEME_STORAGE_KEY = 'bondlytics_theme';
 
 const DEFAULT_SAMPLE_LINKS = [
   'https://www.simpletoolsforinvestors.eu/details.php?bondid=1843984&marketcode=MOT', // Romania 2039 6,75%
@@ -42,60 +57,21 @@ const DEFAULT_SAMPLE_LINKS = [
   'https://www.simpletoolsforinvestors.eu/details.php?bondid=7926&marketcode=MOT', // BTP 2052 2,15%
 ];
 
-const QUICK_ADD_EXAMPLES = [
-  {
-    label: 'Romania 2039 6,75%',
-    url: 'https://www.simpletoolsforinvestors.eu/details.php?bondid=1843984&marketcode=MOT',
-  },
-  {
-    label: 'BTP 2054 4,30%',
-    url: 'https://www.simpletoolsforinvestors.eu/details.php?bondid=8851&marketcode=MOT',
-  },
-  {
-    label: 'BTP 2055 4,65%',
-    url: 'https://www.simpletoolsforinvestors.eu/details.php?bondid=1844055&marketcode=MOT',
-  },
-  {
-    label: 'Ford 2043 USD 4,75%',
-    url: 'https://www.simpletoolsforinvestors.eu/details.php?bondid=8361&marketcode=EUROTLX',
-  },
-];
-
 const DEFAULT_SETTINGS: PortfolioSettings = {
   totalCapital: 50000,
-  commissionPercent: 0.19,
+  commissionPercent: 0.7,
   includeBollo: true,
   bolloRatePercent: 0.2,
   roundToMinLot: true,
-  fxRates: {},
+  fxRates: {
+    USD: 1.08,
+    GBP: 0.85,
+    CHF: 0.94,
+  },
 };
 
-/** Drops the old hardcoded placeholders so they are not treated as a chosen rate. */
-function withoutPlaceholderFx(
-  rates: Record<string, number> | undefined
-): Record<string, number> {
-  const next: Record<string, number> = {};
-  for (const [ccy, rate] of Object.entries(rates ?? {})) {
-    if (ccy === 'USD' && rate === 1.08) continue;
-    if (ccy === 'GBP' && rate === 0.85) continue;
-    if (ccy === 'CHF' && rate === 0.94) continue;
-    if (typeof rate === 'number' && Number.isFinite(rate) && rate > 0) {
-      next[ccy] = rate;
-    }
-  }
-  return next;
-}
-
-async function fetchLiveFxRates(): Promise<{
-  rates: Record<string, number>;
-  asOf: string;
-}> {
-  const quote = await fetchFxQuote();
-  return { rates: quote.rates, asOf: quote.asOf ?? '' };
-}
-
 function sanitizeSettings(raw?: Partial<PortfolioSettings>): PortfolioSettings {
-  if (!raw) return { ...DEFAULT_SETTINGS, fxRates: {} };
+  if (!raw) return { ...DEFAULT_SETTINGS, fxRates: { ...DEFAULT_SETTINGS.fxRates } };
   return {
     totalCapital:
       typeof raw.totalCapital === 'number'
@@ -117,7 +93,10 @@ function sanitizeSettings(raw?: Partial<PortfolioSettings>): PortfolioSettings {
       typeof raw.roundToMinLot === 'boolean'
         ? raw.roundToMinLot
         : DEFAULT_SETTINGS.roundToMinLot,
-    fxRates: withoutPlaceholderFx(raw.fxRates),
+    fxRates: {
+      ...DEFAULT_SETTINGS.fxRates,
+      ...(raw.fxRates ?? {}),
+    },
   };
 }
 
@@ -138,53 +117,6 @@ function distributeWeightsEvenly(items: PortfolioHolding[]): PortfolioHolding[] 
   }));
 }
 
-function snapWeightsToHundred(items: PortfolioHolding[]): PortfolioHolding[] {
-  if (items.length === 0) return items;
-  const rounded = items.map((h) => Math.round(h.weightPercent * 10) / 10);
-  const sum = rounded.reduce((acc, weight) => acc + weight, 0);
-  const drift = Math.round((100 - sum) * 10) / 10;
-  if (drift !== 0) {
-    const target = rounded.findIndex((weight) => weight + drift >= 0);
-    const idx = target >= 0 ? target : 0;
-    rounded[idx] = Math.round((rounded[idx] + drift) * 10) / 10;
-  }
-  return items.map((item, idx) => ({
-    ...item,
-    manualNominalCcy: null,
-    weightPercent: rounded[idx],
-  }));
-}
-
-function allocateWeightsForNewHoldings(
-  next: PortfolioHolding[],
-  newIds: string[],
-  autoRebalance100: boolean
-): PortfolioHolding[] {
-  if (newIds.length === 0) return next;
-
-  const oldSum = next
-    .filter((h) => !newIds.includes(h.id))
-    .reduce((sum, h) => sum + Math.max(0, h.weightPercent), 0);
-
-  if (oldSum <= 0) {
-    return distributeWeightsEvenly(next);
-  }
-  if (!autoRebalance100) {
-    return next;
-  }
-
-  const share = 100 / next.length;
-  const scale = (100 - share * newIds.length) / oldSum;
-  const weighted = next.map((h) => ({
-    ...h,
-    manualNominalCcy: null,
-    weightPercent: newIds.includes(h.id)
-      ? share
-      : Math.max(0, h.weightPercent) * scale,
-  }));
-  return snapWeightsToHundred(weighted);
-}
-
 export default function App() {
   const [portfolios, setPortfolios] = useState<SavedPortfolio[]>([
     {
@@ -203,12 +135,36 @@ export default function App() {
   const [isAdding, setIsAdding] = useState<boolean>(false);
   const [isLoadingInitial, setIsLoadingInitial] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isImportingCsv, setIsImportingCsv] = useState<boolean>(false);
+  const [importError, setImportError] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [showCostConfig, setShowCostConfig] = useState<boolean>(false);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return window.innerWidth >= 1024;
+    }
+    return true;
+  });
+  const [activeView, setActiveView] = useState<AppView>('panoramica');
+  const [isRenamingOverview, setIsRenamingOverview] = useState<boolean>(false);
+  const [overviewRenameDraft, setOverviewRenameDraft] = useState<string>('');
   const [previousWeightsBeforeEqualize, setPreviousWeightsBeforeEqualize] =
     useState<Record<string, number> | null>(null);
-  const [liveFxRates, setLiveFxRates] = useState<Record<string, number>>({});
-  const [fxAsOf, setFxAsOf] = useState<string | null>(null);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
 
   const linkInputRef = useRef<HTMLInputElement>(null);
 
@@ -218,16 +174,7 @@ export default function App() {
   );
 
   const holdings = activePortfolio?.holdings ?? [];
-  const settings = useMemo(() => {
-    const base = activePortfolio?.settings ?? DEFAULT_SETTINGS;
-    return {
-      ...base,
-      fxRates: {
-        ...liveFxRates,
-        ...withoutPlaceholderFx(base.fxRates),
-      },
-    };
-  }, [activePortfolio, liveFxRates]);
+  const settings = activePortfolio?.settings ?? DEFAULT_SETTINGS;
   const autoRebalance100 = activePortfolio?.autoRebalance100 ?? true;
 
   // Hydrate multi-portfolio storage (with legacy single-portfolio migration) or fetch starter bonds
@@ -302,7 +249,15 @@ export default function App() {
 
       // Fetch real default instruments from simpletoolsforinvestors.eu
       try {
-        const data = await fetchBondsBatch(DEFAULT_SAMPLE_LINKS);
+        const res = await fetch('/api/bonds/batch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ urls: DEFAULT_SAMPLE_LINKS }),
+        });
+        if (!res.ok) {
+          throw new Error('Impossibile caricare gli strumenti iniziali.');
+        }
+        const data = (await res.json()) as { bonds: BondData[] };
         if (!cancelled && Array.isArray(data.bonds) && data.bonds.length > 0) {
           const initialHoldings: PortfolioHolding[] = data.bonds.map(
             (bond, idx) => ({
@@ -358,26 +313,6 @@ export default function App() {
     }
   }, [portfolios, activePortfolioId, isLoadingInitial]);
 
-  useEffect(() => {
-    let cancelled = false;
-    fetchLiveFxRates()
-      .then((fx) => {
-        if (cancelled) return;
-        setLiveFxRates(fx.rates);
-        setFxAsOf(fx.asOf || null);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) {
-          setErrorMessage(
-            err instanceof Error ? err.message : 'Cambio BCE non disponibile.'
-          );
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
   function updateActivePortfolio(
     updater: (prev: SavedPortfolio) => SavedPortfolio
   ) {
@@ -426,6 +361,7 @@ export default function App() {
   // Multi-portfolio actions
   function handleSelectPortfolio(id: string) {
     setActivePortfolioId(id);
+    setIsRenamingOverview(false);
     setPreviousWeightsBeforeEqualize(null);
     setErrorMessage(null);
     setLastSavedLabel(null);
@@ -439,6 +375,20 @@ export default function App() {
           : p
       )
     );
+  }
+
+  function startOverviewRename() {
+    if (!activePortfolio) return;
+    setOverviewRenameDraft(activePortfolio.name);
+    setIsRenamingOverview(true);
+  }
+
+  function submitOverviewRename() {
+    const trimmed = overviewRenameDraft.trim();
+    if (trimmed && activePortfolio) {
+      handleRenamePortfolio(activePortfolio.id, trimmed);
+    }
+    setIsRenamingOverview(false);
   }
 
   function handleCreatePortfolio(name: string, duplicateActive: boolean) {
@@ -463,9 +413,46 @@ export default function App() {
 
     setPortfolios((prev) => [...prev, newPortfolio]);
     setActivePortfolioId(newId);
+    setIsRenamingOverview(false);
     setPreviousWeightsBeforeEqualize(null);
     setErrorMessage(null);
     setLastSavedLabel('Nuovo portafoglio creato');
+  }
+
+  function handleNavigateView(view: AppView) {
+    setActiveView(view);
+    setIsRenamingOverview(false);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }
+
+  function handleDuplicatePortfolio(id: string) {
+    const source = portfolios.find((p) => p.id === id);
+    if (!source) return;
+    const newId = generatePortfolioId();
+    const existingNames = new Set(portfolios.map((p) => p.name.toLowerCase()));
+    let copyName = `${source.name} (Copia)`;
+    let counter = 2;
+    while (existingNames.has(copyName.toLowerCase())) {
+      copyName = `${source.name} (Copia ${counter})`;
+      counter += 1;
+    }
+
+    const duplicated: SavedPortfolio = {
+      id: newId,
+      name: copyName,
+      updatedAt: new Date().toISOString(),
+      holdings: source.holdings.map((h) => ({ ...h })),
+      settings: sanitizeSettings(source.settings),
+      autoRebalance100: source.autoRebalance100,
+    };
+
+    setPortfolios((prev) => [...prev, duplicated]);
+    setActivePortfolioId(newId);
+    setPreviousWeightsBeforeEqualize(null);
+    setErrorMessage(null);
+    setLastSavedLabel('Portafoglio duplicato');
   }
 
   function handleDeletePortfolio(id: string) {
@@ -489,7 +476,104 @@ export default function App() {
       second: '2-digit',
     });
     updateActivePortfolio((p) => ({ ...p, updatedAt: now.toISOString() }));
-    setLastSavedLabel(`Salvato alle ${timeLabel}`);
+    try {
+      localStorage.setItem(
+        PORTFOLIOS_STORAGE_KEY,
+        JSON.stringify({ activePortfolioId, portfolios })
+      );
+      setLastSavedLabel(`Salvato alle ${timeLabel}`);
+    } catch {
+      setLastSavedLabel('Errore salvataggio locale');
+    }
+  }
+
+  async function handleImportPortfolioCsv(file: File) {
+    if (file.size > 5 * 1024 * 1024) {
+      setImportError('Il file CSV supera il limite massimo di 5 MB.');
+      return;
+    }
+
+    setImportError(null);
+    setErrorMessage(null);
+    setIsImportingCsv(true);
+
+    try {
+      const rawText = await file.text();
+      const parsed = parsePortfolioCsv(rawText);
+
+      const res = await fetch('/api/bonds/resolve-import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: parsed.items.map((item) => ({
+            url: item.url,
+            isin: item.isin,
+            couponRateHint: item.couponRateHint,
+            maturityIsoHint: item.maturityIsoHint,
+          })),
+        }),
+      });
+
+      const data = (await res.json()) as {
+        resolved?: { index: number; bond: BondData }[];
+        errors?: { index: number; identifier: string; error: string }[];
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(
+          data.error || 'Errore durante l’importazione del file CSV.'
+        );
+      }
+
+      const resolvedList = data.resolved ?? [];
+      if (resolvedList.length === 0) {
+        const firstErr = data.errors?.[0]?.error;
+        throw new Error(
+          firstErr ||
+            'Nessuno strumento del file CSV è stato trovato su simpletoolsforinvestors.eu.'
+        );
+      }
+
+      const resolvedItems = resolvedList
+        .map((r) => ({
+          entry: parsed.items[r.index],
+          bond: r.bond,
+        }))
+        .filter((pair) => Boolean(pair.entry && pair.bond));
+
+      const portfolioName = derivePortfolioNameFromFilename(
+        file.name,
+        portfolios.map((p) => p.name)
+      );
+
+      const newPortfolio = reconstructImportedPortfolio({
+        parsed,
+        resolvedItems,
+        portfolioName,
+        baseSettings: sanitizeSettings(activePortfolio?.settings),
+      });
+
+      setPortfolios((prev) => [...prev, newPortfolio]);
+      setActivePortfolioId(newPortfolio.id);
+      setPreviousWeightsBeforeEqualize(null);
+
+      if (data.errors && data.errors.length > 0) {
+        const missingList = data.errors.map((e) => e.identifier).join(', ');
+        setImportError(
+          `Importati ${resolvedItems.length} titoli. Non trovati: ${missingList}.`
+        );
+      }
+      setLastSavedLabel(`Importato (${resolvedItems.length} titoli)`);
+    } catch (err) {
+      setImportError(
+        err instanceof Error
+          ? err.message
+          : 'Impossibile leggere o importare il file CSV.'
+      );
+    } finally {
+      setIsImportingCsv(false);
+    }
   }
 
   async function addBondUrls(rawInput: string) {
@@ -507,13 +591,25 @@ export default function App() {
     setIsAdding(true);
 
     try {
-      const data = await fetchBondsBatch(urls);
+      const res = await fetch('/api/bonds/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls }),
+      });
+      const data = (await res.json()) as {
+        bonds?: BondData[];
+        errors?: { url: string; error: string }[];
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Errore nella richiesta.');
+      }
 
       const loadedBonds = data.bonds ?? [];
       if (loadedBonds.length > 0) {
         updateActiveHoldings((prev) => {
           const next = [...prev];
-          const newIds: string[] = [];
           for (const bond of loadedBonds) {
             const id = `${bond.bondId}-${bond.marketCode}`;
             const existingIdx = next.findIndex((item) => item.id === id);
@@ -528,10 +624,13 @@ export default function App() {
                 weightPercent: 0,
                 color,
               });
-              newIds.push(id);
             }
           }
-          return allocateWeightsForNewHoldings(next, newIds, autoRebalance100);
+          const hasZeroWeights = next.some((h) => h.weightPercent === 0);
+          if (hasZeroWeights) {
+            return distributeWeightsEvenly(next);
+          }
+          return next;
         });
         setLinkInput('');
       }
@@ -555,18 +654,14 @@ export default function App() {
     setIsRefreshing(true);
     setErrorMessage(null);
     try {
-      try {
-        const fx = await fetchLiveFxRates();
-        setLiveFxRates(fx.rates);
-        setFxAsOf(fx.asOf || null);
-      } catch (fxErr) {
-        setErrorMessage(
-          fxErr instanceof Error ? fxErr.message : 'Cambio BCE non disponibile.'
-        );
-      }
       const urls = holdings.map((h) => h.bond.sourceUrl);
-      const data = await fetchBondsBatch(urls);
-      if (Array.isArray(data.bonds)) {
+      const res = await fetch('/api/bonds/batch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ urls }),
+      });
+      const data = (await res.json()) as { bonds?: BondData[] };
+      if (res.ok && Array.isArray(data.bonds)) {
         const byId = new Map(
           data.bonds.map((b) => [`${b.bondId}-${b.marketCode}`, b])
         );
@@ -577,15 +672,8 @@ export default function App() {
           })
         );
       }
-      if (data.errors && data.errors.length > 0) {
-        setErrorMessage(data.errors[0].error);
-      }
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : 'Errore durante l’aggiornamento delle quotazioni.'
-      );
+    } catch {
+      setErrorMessage('Errore durante l’aggiornamento delle quotazioni.');
     } finally {
       setIsRefreshing(false);
     }
@@ -594,9 +682,14 @@ export default function App() {
   function handleResetActiveSample() {
     setIsRefreshing(true);
     setErrorMessage(null);
-    fetchBondsBatch(DEFAULT_SAMPLE_LINKS)
-      .then((data) => {
-        if (Array.isArray(data.bonds) && data.bonds.length > 0) {
+    fetch('/api/bonds/batch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ urls: DEFAULT_SAMPLE_LINKS }),
+    })
+      .then((r) => r.json())
+      .then((data: { bonds?: BondData[] }) => {
+        if (Array.isArray(data.bonds)) {
           updateActivePortfolio((p) => ({
             ...p,
             settings: sanitizeSettings(),
@@ -610,13 +703,6 @@ export default function App() {
           }));
           setPreviousWeightsBeforeEqualize(null);
         }
-      })
-      .catch((err: unknown) => {
-        setErrorMessage(
-          err instanceof Error
-            ? err.message
-            : 'Impossibile ripristinare l’esempio.'
-        );
       })
       .finally(() => setIsRefreshing(false));
   }
@@ -649,21 +735,16 @@ export default function App() {
         );
       }
 
-      const roundedClamped = Number(clamped.toFixed(1));
-      const remainingTarget = Math.max(0, 100 - roundedClamped);
+      const remainingTarget = Math.max(0, 100 - clamped);
       const others = prev.filter((h) => h.id !== id);
       const othersSum = others.reduce(
         (s, h) => s + Math.max(0, h.weightPercent),
         0
       );
 
-      const next = prev.map((h) => {
+      return prev.map((h) => {
         if (h.id === id) {
-          return {
-            ...h,
-            weightPercent: roundedClamped,
-            manualNominalCcy: null,
-          };
+          return { ...h, weightPercent: clamped, manualNominalCcy: null };
         }
         const nextOtherWeight =
           othersSum > 0
@@ -675,19 +756,6 @@ export default function App() {
           manualNominalCcy: null,
         };
       });
-
-      const sum = next.reduce((acc, h) => acc + h.weightPercent, 0);
-      const drift = Number((100 - sum).toFixed(1));
-      if (drift !== 0) {
-        for (let i = next.length - 1; i >= 0; i--) {
-          if (next[i].id === id) continue;
-          const adjusted = Number((next[i].weightPercent + drift).toFixed(1));
-          if (adjusted < 0) continue;
-          next[i] = { ...next[i], weightPercent: adjusted };
-          break;
-        }
-      }
-      return next;
     });
   }
 
@@ -756,486 +824,705 @@ export default function App() {
     updateActiveHoldings((prev) => prev.filter((h) => h.id !== id));
   }
 
+  const currentViewMeta = APP_VIEW_META[activeView];
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Bar Contract: strictly 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
-          <a
-            href="#configurazione"
-            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            Bondlytics
-          </a>
+    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-[#0B0F17] dark:text-slate-100 transition-colors duration-150 flex">
+      {/* Full-Height Lateral Sidebar matching LoanLytics */}
+      <SidebarDrawer
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+        activeView={activeView}
+        onSelectView={handleNavigateView}
+        portfolios={portfolios}
+        activePortfolioId={activePortfolio?.id ?? ''}
+        onSelectPortfolio={handleSelectPortfolio}
+        onRenamePortfolio={handleRenamePortfolio}
+        onDeletePortfolio={handleDeletePortfolio}
+      />
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-            <a
-              href="#distribuzione"
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Distribuzione
-            </a>
-            <a
-              href="#strumenti"
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Strumenti
-            </a>
-            <a
-              href="#composizione"
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Composizione
-            </a>
-            <a
-              href="#rendimenti"
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Rendimenti & Costi
-            </a>
-            <a
-              href="#cedole"
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Piano Cedolare
-            </a>
-          </nav>
-
-          <div className="shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                linkInputRef.current?.focus();
-                linkInputRef.current?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'center',
-                });
-              }}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Aggiungi Titolo</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-[1360px] mx-auto px-4 sm:px-8 py-8 space-y-8">
-        {/* Multi-Portfolio Management Bar */}
-        <PortfolioManagerBar
-          portfolios={portfolios}
-          activePortfolioId={activePortfolio?.id ?? ''}
-          lastSavedLabel={lastSavedLabel}
-          onSelectPortfolio={handleSelectPortfolio}
-          onRenamePortfolio={handleRenamePortfolio}
-          onCreatePortfolio={handleCreatePortfolio}
-          onDeletePortfolio={handleDeletePortfolio}
-          onSaveActivePortfolio={handleSaveActivePortfolio}
-        />
-
-        {/* Page Title & Variable Capital Control Bar */}
-        <section
-          id="configurazione"
-          className="bg-white border border-slate-200 rounded-xl p-6 space-y-6"
-        >
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-slate-100">
-            <div className="space-y-1.5 max-w-2xl">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                {activePortfolio?.name || 'Portafoglio'}
-              </h1>
-              <p className="text-sm text-slate-600">
-                Imposta il capitale da investire e inserisci i link delle schede titolo da{' '}
-                <span className="font-mono text-xs text-slate-700">
-                  simpletoolsforinvestors.eu
-                </span>{' '}
-                per calcolare rendimenti netti reali, commissioni, fiscalità e flussi di cassa.
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Top Sticky Header with Breadcrumb, Theme Toggle & Primary CTA */}
+        <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-[#0E131D]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800/90 shrink-0">
+          <div className="w-full h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={() => setShowCostConfig((v) => !v)}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                  showCostConfig
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
+                onClick={() => setIsSidebarOpen((prev) => !prev)}
+                aria-label={
+                  isSidebarOpen
+                    ? 'Nascondi menù laterale'
+                    : 'Mostra menù laterale'
+                }
+                title={
+                  isSidebarOpen
+                    ? 'Nascondi menù laterale'
+                    : 'Mostra menù laterale'
+                }
+                className="inline-flex items-center justify-center p-2 text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                <span>Costi & Impostazioni</span>
+                {isSidebarOpen ? (
+                  <PanelLeftClose className="w-4 h-4" />
+                ) : (
+                  <PanelLeftOpen className="w-4 h-4" />
+                )}
               </button>
 
-              <button
-                type="button"
-                onClick={handleRefreshAll}
-                disabled={isRefreshing || holdings.length === 0}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RefreshCw
-                  className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
-                />
-                <span>Aggiorna Dati</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleResetActiveSample}
-                disabled={isRefreshing}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Ripristina Esempio</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Primary Variable: Capitale da investire + Link Inserter */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Capital Variable Control */}
-            <div className="lg:col-span-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="capital-input"
-                  className="text-xs font-semibold text-slate-700"
-                >
-                  Capitale da investire (€)
-                </label>
-                <span className="text-xs font-mono tabular-nums text-slate-500">
-                  Effettivo: {formatEur(analytics.totalInitialOutlayEur, 0)}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <div className="relative flex-1">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-semibold text-slate-500">
-                    €
-                  </span>
-                  <input
-                    id="capital-input"
-                    type="number"
-                    min={1000}
-                    max={50000000}
-                    step={1000}
-                    value={settings.totalCapital}
-                    onChange={(e) => {
-                      const val = Number.parseFloat(e.target.value);
-                      handleTotalCapitalChange(Number.isFinite(val) ? val : 0);
-                    }}
-                    className="w-full pl-8 pr-4 py-2.5 text-base font-mono tabular-nums font-bold text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-                  />
-                </div>
-              </div>
-
-              <input
-                type="range"
-                min={5000}
-                max={500000}
-                step={5000}
-                value={Math.min(500000, settings.totalCapital)}
-                onChange={(e) => handleTotalCapitalChange(Number(e.target.value))}
-                aria-label="Selettore capitale da investire"
-                className="w-full workstation-slider"
-              />
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                {[25000, 50000, 100000, 250000].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    onClick={() => handleTotalCapitalChange(preset)}
-                    className={`px-2.5 py-1 text-[11px] font-mono tabular-nums rounded-md border transition-colors cursor-pointer ${
-                      settings.totalCapital === preset
-                        ? 'bg-teal-700 text-white border-teal-700'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {formatEur(preset, 0)}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Link Input Form */}
-            <div className="lg:col-span-7 space-y-3">
-              <label
-                htmlFor="bond-url-input"
-                className="block text-xs font-semibold text-slate-700"
-              >
-                Inserisci link strumento (SimpleToolsForInvestors)
-              </label>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  addBondUrls(linkInput);
-                }}
-                className="flex flex-col sm:flex-row gap-2.5"
-              >
-                <div className="relative flex-1">
-                  <Link2 className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    ref={linkInputRef}
-                    id="bond-url-input"
-                    type="text"
-                    value={linkInput}
-                    onChange={(e) => setLinkInput(e.target.value)}
-                    placeholder="https://www.simpletoolsforinvestors.eu/details.php?bondid=1843984&marketcode=MOT"
-                    className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 bg-slate-50 border border-slate-200 rounded-lg placeholder:text-slate-400 focus:outline-none focus:bg-white focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-                  />
-                </div>
+              {!isSidebarOpen && (
                 <button
-                  type="submit"
-                  disabled={isAdding || !linkInput.trim()}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-teal-700 rounded-lg hover:bg-teal-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  type="button"
+                  onClick={() => handleNavigateView('panoramica')}
+                  className="text-base font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>{isAdding ? 'Caricamento...' : 'Aggiungi al Portafoglio'}</span>
+                  BondLytics
                 </button>
-              </form>
-
-              {errorMessage && (
-                <div
-                  role="alert"
-                  className="flex items-center gap-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg px-3 py-2"
-                >
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{errorMessage}</span>
-                </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="text-slate-500">Aggiungi rapido:</span>
-                {QUICK_ADD_EXAMPLES.map((ex) => (
-                  <button
-                    key={ex.url}
-                    type="button"
-                    disabled={isAdding}
-                    onClick={() => addBondUrls(ex.url)}
-                    className="px-2.5 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap cursor-pointer"
-                  >
-                    + {ex.label}
-                  </button>
-                ))}
-              </div>
+              <nav
+                aria-label="Percorso vista corrente"
+                className="flex items-center gap-2 min-w-0 text-sm"
+              >
+                <span className="text-slate-500 dark:text-slate-400 font-medium truncate">
+                  {currentViewMeta.label}
+                </span>
+
+                {activeView !== 'portafogli' && activePortfolio?.name && (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="text-slate-300 dark:text-slate-600 shrink-0"
+                    >
+                      /
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[180px] sm:max-w-[320px]">
+                      {activePortfolio.name}
+                    </span>
+                  </>
+                )}
+              </nav>
+            </div>
+
+            <div className="shrink-0 flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))
+                }
+                aria-label={
+                  theme === 'dark'
+                    ? 'Passa al tema chiaro'
+                    : 'Passa al tema scuro'
+                }
+                title={
+                  theme === 'dark'
+                    ? 'Passa al tema chiaro'
+                    : 'Passa al tema scuro'
+                }
+                className="inline-flex items-center justify-center p-2 text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="w-4 h-4 text-amber-400" />
+                ) : (
+                  <Moon className="w-4 h-4 text-slate-600" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleNavigateView('panoramica');
+                  window.setTimeout(() => {
+                    linkInputRef.current?.focus();
+                    linkInputRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'center',
+                    });
+                  }, 60);
+                }}
+                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 dark:bg-emerald-600 rounded-lg hover:bg-emerald-700 dark:hover:bg-emerald-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Aggiungi Titolo</span>
+              </button>
             </div>
           </div>
+        </header>
 
-          {/* Expandable Cost & Tax Configuration Strip */}
-          {showCostConfig && (
-            <div className="pt-5 border-t border-slate-100 grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-              <div className="space-y-2">
-                <label
-                  htmlFor="commission-percent-input"
-                  className="block text-xs font-semibold text-slate-700"
-                >
-                  Commissione broker (%)
-                </label>
-                <div className="relative">
-                  <input
-                    id="commission-percent-input"
-                    type="number"
-                    step="0.001"
-                    min="0"
-                    max="100"
-                    value={settings.commissionPercent}
-                    onChange={(e) => {
-                      const val = Number.parseFloat(e.target.value);
-                      updateActiveSettings((p) => ({
-                        ...p,
-                        commissionPercent:
-                          Number.isFinite(val) && val >= 0 ? val : 0,
-                      }));
-                    }}
-                    className="w-full pl-3 pr-8 py-2 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400">
-                    %
-                  </span>
+        <main className="w-full max-w-[1380px] mx-auto px-4 sm:px-8 py-8 space-y-6 flex-1">
+          {/* VIEW 1: PANORAMICA */}
+          {activeView === 'panoramica' && (
+            <div className="space-y-6">
+              {/* Page Title & Actions */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="min-w-0">
+                  {isRenamingOverview ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        submitOverviewRename();
+                      }}
+                      className="flex flex-wrap items-center gap-2"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={60}
+                        value={overviewRenameDraft}
+                        onChange={(e) => setOverviewRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            setIsRenamingOverview(false);
+                          }
+                        }}
+                        aria-label="Nuovo nome portafoglio"
+                        className="px-3 py-1.5 text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white bg-white dark:bg-slate-950 border border-emerald-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/25 w-full sm:w-80"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!overviewRenameDraft.trim()}
+                        title="Salva nome portafoglio"
+                        aria-label="Salva nome portafoglio"
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg disabled:opacity-50 transition-colors cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Salva</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsRenamingOverview(false)}
+                        title="Annulla modifica"
+                        aria-label="Annulla modifica"
+                        className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        <span>Annulla</span>
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="flex items-center gap-2.5">
+                      <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                        {activePortfolio?.name || 'Portafoglio'}
+                      </h1>
+                      <button
+                        type="button"
+                        onClick={startOverviewRename}
+                        title="Modifica nome portafoglio"
+                        aria-label="Modifica nome portafoglio"
+                        className="inline-flex items-center justify-center p-1.5 text-slate-400 dark:text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 bg-white/80 dark:bg-[#111827] border border-slate-200 dark:border-slate-800 hover:border-emerald-500/40 rounded-lg transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Pencil className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    {currentViewMeta.subtitle}
+                  </p>
                 </div>
-                <p className="text-[11px] font-mono tabular-nums text-slate-500">
-                  Su € 10.000 = {formatEur((10000 * settings.commissionPercent) / 100)}
-                </p>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleRefreshAll}
+                    disabled={isRefreshing || holdings.length === 0}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                    />
+                    <span>Aggiorna Dati</span>
+                  </button>
+                </div>
               </div>
 
-              <div className="space-y-2.5 pt-1">
-                <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.includeBollo}
-                    onChange={(e) =>
-                      updateActiveSettings((p) => ({
-                        ...p,
-                        includeBollo: e.target.checked,
-                      }))
-                    }
-                    className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                  />
-                  <span>Includi imposta di bollo (0,20% / anno, esclusi i titoli di Stato)</span>
-                </label>
+              {/* Capital Control + Link Inserter Card */}
+              <section
+                id="configurazione"
+                className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-6 space-y-6"
+              >
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                  {/* Capital Variable Control */}
+                  <div className="lg:col-span-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <label
+                        htmlFor="capital-input"
+                        className="text-xs font-semibold text-slate-700 dark:text-slate-200"
+                      >
+                        Capitale da investire (€)
+                      </label>
+                      <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                        Effettivo: {formatEur(analytics.totalInitialOutlayEur, 0)}
+                      </span>
+                    </div>
 
-                <label className="flex items-center gap-2.5 text-xs text-slate-700 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={settings.roundToMinLot}
-                    onChange={(e) =>
-                      updateActiveSettings((p) => ({
-                        ...p,
-                        roundToMinLot: e.target.checked,
-                      }))
-                    }
-                    className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                  />
-                  <span>Arrotonda al Taglio Minimo negoziabile</span>
-                </label>
-              </div>
-
-              {foreignCurrencies.length > 0 && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-700">
-                    Tasso BCE, unità di valuta per 1 EUR
-                    {fxAsOf ? ` · ${fxAsOf}` : ''}
-                  </label>
-                  <div className="flex flex-wrap gap-2">
-                    {foreignCurrencies.map((ccy) => (
-                      <div key={ccy} className="flex items-center gap-1.5">
-                        <span className="text-xs font-mono text-slate-600">
-                          EUR/{ccy}
+                    <div className="flex items-center gap-3">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-semibold text-slate-500 dark:text-slate-400">
+                          €
                         </span>
                         <input
+                          id="capital-input"
                           type="number"
-                          step="0.01"
-                          min="0.1"
-                          value={settings.fxRates[ccy] ?? ''}
+                          min={1000}
+                          max={50000000}
+                          step={1000}
+                          value={settings.totalCapital}
                           onChange={(e) => {
                             const val = Number.parseFloat(e.target.value);
-                            if (Number.isFinite(val) && val > 0) {
-                              updateActiveSettings((p) => ({
-                                ...p,
-                                fxRates: { ...p.fxRates, [ccy]: val },
-                              }));
-                            }
+                            handleTotalCapitalChange(
+                              Number.isFinite(val) ? val : 0
+                            );
                           }}
-                          className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-200 rounded-lg"
+                          className="w-full pl-8 pr-4 py-2.5 text-base font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
                         />
                       </div>
+                    </div>
+
+                    <input
+                      type="range"
+                      min={5000}
+                      max={500000}
+                      step={5000}
+                      value={Math.min(500000, settings.totalCapital)}
+                      onChange={(e) =>
+                        handleTotalCapitalChange(Number(e.target.value))
+                      }
+                      aria-label="Selettore capitale da investire"
+                      className="w-full workstation-slider"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[25000, 50000, 100000, 250000].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleTotalCapitalChange(preset)}
+                          className={`px-2.5 py-1 text-[11px] font-mono tabular-nums rounded-md border transition-colors cursor-pointer ${
+                            settings.totalCapital === preset
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {formatEur(preset, 0)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Link Input Form */}
+                  <div className="lg:col-span-7 space-y-3">
+                    <label
+                      htmlFor="bond-url-input"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                    >
+                      Inserisci link strumento (SimpleToolsForInvestors)
+                    </label>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        addBondUrls(linkInput);
+                      }}
+                      className="flex flex-col sm:flex-row gap-2.5"
+                    >
+                      <div className="relative flex-1">
+                        <Link2 className="w-4 h-4 text-slate-400 dark:text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          ref={linkInputRef}
+                          id="bond-url-input"
+                          type="text"
+                          value={linkInput}
+                          onChange={(e) => setLinkInput(e.target.value)}
+                          placeholder="https://www.simpletoolsforinvestors.eu/details.php?bondid=1843984&marketcode=MOT"
+                          className="w-full pl-10 pr-4 py-2.5 text-sm text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={isAdding || !linkInput.trim()}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-lg hover:bg-emerald-700 dark:hover:bg-emerald-500 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>
+                          {isAdding ? 'Caricamento...' : 'Aggiungi al Portafoglio'}
+                        </span>
+                      </button>
+                    </form>
+
+                    {errorMessage && (
+                      <div
+                        role="alert"
+                        className="flex items-center gap-2 text-xs text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 rounded-lg px-3 py-2"
+                      >
+                        <AlertCircle className="w-4 h-4 shrink-0" />
+                        <span>{errorMessage}</span>
+                      </div>
+                    )}
+
+                    {/* Always-visible Cost & Tax Configuration under URL bar */}
+                    <div className="pt-4 mt-1 border-t border-slate-100 dark:border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="commission-percent-input"
+                          className="block text-xs font-semibold text-slate-700 dark:text-slate-200"
+                        >
+                          Commissione Broker (% in millesimi)
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="commission-percent-input"
+                            type="number"
+                            step="0.001"
+                            min="0"
+                            max="100"
+                            value={settings.commissionPercent}
+                            onChange={(e) => {
+                              const val = Number.parseFloat(e.target.value);
+                              updateActiveSettings((p) => ({
+                                ...p,
+                                commissionPercent:
+                                  Number.isFinite(val) && val >= 0 ? val : 0,
+                              }));
+                            }}
+                            className="w-full pl-3 pr-8 py-2 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg focus:outline-none focus:bg-white dark:focus:bg-slate-900 focus:ring-2 focus:ring-emerald-600/20 focus:border-emerald-600"
+                          />
+                          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono text-slate-400 dark:text-slate-500">
+                            %
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                          Su € 10.000 ={' '}
+                          {formatEur((10000 * settings.commissionPercent) / 100)}
+                        </p>
+                      </div>
+
+                      <div className="space-y-2.5 sm:pt-6">
+                        <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={settings.includeBollo}
+                            onChange={(e) =>
+                              updateActiveSettings((p) => ({
+                                ...p,
+                                includeBollo: e.target.checked,
+                              }))
+                            }
+                            className="rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-600"
+                          />
+                          <span>Includi Imposta di Bollo (0,20% / anno)</span>
+                        </label>
+
+                        <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-200 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={settings.roundToMinLot}
+                            onChange={(e) =>
+                              updateActiveSettings((p) => ({
+                                ...p,
+                                roundToMinLot: e.target.checked,
+                              }))
+                            }
+                            className="rounded border-slate-300 dark:border-slate-600 text-emerald-600 focus:ring-emerald-600"
+                          />
+                          <span>Arrotonda al Taglio Minimo negoziabile</span>
+                        </label>
+                      </div>
+
+                      {foreignCurrencies.length > 0 && (
+                        <div className="sm:col-span-2 space-y-2 pt-1">
+                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                            Tasso di cambio (Unità per 1 EUR)
+                          </label>
+                          <div className="flex flex-wrap gap-3">
+                            {foreignCurrencies.map((ccy) => (
+                              <div key={ccy} className="flex items-center gap-1.5">
+                                <span className="text-xs font-mono text-slate-600 dark:text-slate-300">
+                                  EUR/{ccy}
+                                </span>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0.1"
+                                  value={settings.fxRates[ccy] ?? 1.08}
+                                  onChange={(e) => {
+                                    const val = Number.parseFloat(e.target.value);
+                                    if (Number.isFinite(val) && val > 0) {
+                                      updateActiveSettings((p) => ({
+                                        ...p,
+                                        fxRates: { ...p.fxRates, [ccy]: val },
+                                      }));
+                                    }
+                                  }}
+                                  className="w-20 px-2.5 py-1.5 text-xs font-mono tabular-nums bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-slate-100 rounded-lg"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* 4-Column KPI Summary Strip */}
+              <section
+                aria-label="Indicatori chiave di portafoglio"
+                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
+              >
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Rendimento Annuo Netto Reale
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    {formatPercent(analytics.portfolioRealNetIrrPercent)}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    Lordo {formatPercent(analytics.portfolioGrossIrrPercent)} ·
+                    Netto fisc. {formatPercent(analytics.portfolioNetIrrPercent)}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Flusso Cedolare Annuo Netto
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {formatEur(analytics.annualNetCouponEur)}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    Media {formatEur(analytics.monthlyAvgNetCouponEur)} / mese ·
+                    Lordo {formatEur(analytics.annualGrossCouponEur, 0)}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Capitale Investito & Liquidità Residua
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-white">
+                    {formatEur(analytics.totalInitialOutlayEur, 0)}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    Residuo non investito:{' '}
+                    {formatEur(analytics.uninvestedCashEur, 0)}
+                  </div>
+                </div>
+
+                <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-5">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Costi Totali & Fiscalità a Scadenza
+                  </div>
+                  <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                    -{formatEur(analytics.totalAllCostsAndTaxesEur, 0)}
+                  </div>
+                  <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                    Comm. {formatEur(analytics.totalCommissionsEur, 0)} ·
+                    Incidenza {formatNumber(analytics.annualCostDragPercent, 2)}
+                    %/anno
+                  </div>
+                </div>
+              </section>
+
+              {/* Composition & Yields Overview */}
+              <CompositionCharts analytics={analytics} />
+              <PerformanceCostsPanel analytics={analytics} settings={settings} />
+            </div>
+          )}
+
+          {/* VIEW 2: DISTRIBUZIONE CAPITALE */}
+          {activeView === 'distribuzione' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    {currentViewMeta.title}
+                  </h1>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    {currentViewMeta.subtitle}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleRefreshAll}
+                    disabled={isRefreshing || holdings.length === 0}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`}
+                    />
+                    <span>Aggiorna Quotazioni</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigateView('panoramica')}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Torna alla Panoramica</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Compact Capital Bar so user can adjust total capital directly inside Distribuzione */}
+              <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label
+                    htmlFor="distrib-capital-input"
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-200"
+                  >
+                    Capitale Target:
+                  </label>
+                  <div className="relative w-40">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-semibold text-slate-500">
+                      €
+                    </span>
+                    <input
+                      id="distrib-capital-input"
+                      type="number"
+                      min={1000}
+                      max={50000000}
+                      step={1000}
+                      value={settings.totalCapital}
+                      onChange={(e) => {
+                        const val = Number.parseFloat(e.target.value);
+                        handleTotalCapitalChange(
+                          Number.isFinite(val) ? val : 0
+                        );
+                      }}
+                      className="w-full pl-7 pr-3 py-1.5 text-xs font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[25000, 50000, 100000, 250000].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleTotalCapitalChange(preset)}
+                        className={`px-2.5 py-1 text-[11px] font-mono tabular-nums rounded-md border transition-colors cursor-pointer ${
+                          settings.totalCapital === preset
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {formatEur(preset, 0)}
+                      </button>
                     ))}
                   </div>
                 </div>
-              )}
+
+                <div className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+                  Investito effettivo:{' '}
+                  <span className="font-semibold text-slate-900 dark:text-white">
+                    {formatEur(analytics.totalInitialOutlayEur, 0)}
+                  </span>{' '}
+                  · Liquidità:{' '}
+                  <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                    {formatEur(analytics.uninvestedCashEur, 0)}
+                  </span>
+                </div>
+              </div>
+
+              <CapitalDistributor
+                analytics={analytics}
+                autoRebalance100={autoRebalance100}
+                onToggleAutoRebalance={handleToggleAutoRebalance}
+                onUpdateWeight={handleUpdateWeight}
+                onUpdateNominal={handleUpdateNominal}
+                onUpdatePurchaseDate={handleUpdatePurchaseDate}
+                onClearManualNominals={handleClearManualNominals}
+                onEqualizeWeights={handleEqualizeWeights}
+                onUndoEqualize={handleUndoEqualize}
+                canUndoEqualize={previousWeightsBeforeEqualize !== null}
+              />
+
+              <HoldingsTable
+                analytics={analytics}
+                portfolioName={activePortfolio?.name}
+                onRemoveHolding={handleRemoveHolding}
+                isLoadingInitial={isLoadingInitial}
+              />
             </div>
           )}
-        </section>
 
-        {/* Full-Width 4-Column KPI Summary Strip */}
-        <section
-          aria-label="Indicatori chiave di portafoglio"
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-        >
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Rendimento Annuo Netto Reale
+          {/* VIEW 4: PIANO CEDOLARE ANALITICO */}
+          {activeView === 'cedole' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div>
+                  <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
+                    {currentViewMeta.title}
+                  </h1>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                    {activePortfolio?.name} · {analytics.cashflowLedger.length}{' '}
+                    movimenti totali · Cedole nette totali{' '}
+                    {formatEur(analytics.totalNetCouponsEur)}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigateView('panoramica')}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Torna alla Panoramica</span>
+                </button>
+              </div>
+
+              <CouponCharts analytics={analytics} />
+              <CashflowLedger analytics={analytics} />
             </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-teal-700">
-              {formatPercent(analytics.portfolioRealNetIrrPercent)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-500 font-mono tabular-nums">
-              Lordo {formatPercent(analytics.portfolioGrossIrrPercent)} · Netto fisc.{' '}
-              {formatPercent(analytics.portfolioNetIrrPercent)}
-            </div>
+          )}
+
+          {/* VIEW 5: PORTAFOGLI DI INVESTIMENTO E SCENARI */}
+          {activeView === 'portafogli' && (
+            <InvestmentPortfoliosSection
+              portfolios={portfolios}
+              activePortfolioId={activePortfolio?.id ?? ''}
+              activeAnalytics={analytics}
+              lastSavedLabel={lastSavedLabel}
+              isImporting={isImportingCsv}
+              isResetting={isRefreshing}
+              importError={importError}
+              onDismissImportError={() => setImportError(null)}
+              onSelectPortfolio={handleSelectPortfolio}
+              onOpenPortfolioOverview={(id) => {
+                handleSelectPortfolio(id);
+                handleNavigateView('panoramica');
+              }}
+              onCreatePortfolio={handleCreatePortfolio}
+              onRenamePortfolio={handleRenamePortfolio}
+              onDuplicatePortfolio={handleDuplicatePortfolio}
+              onDeletePortfolio={handleDeletePortfolio}
+              onImportPortfolioCsv={handleImportPortfolioCsv}
+              onResetSample={handleResetActiveSample}
+              onSaveActivePortfolio={handleSaveActivePortfolio}
+            />
+          )}
+        </main>
+
+        <footer className="border-t border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#111827] mt-8">
+          <div className="max-w-[1380px] mx-auto px-4 sm:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
+            <span>
+              BondLytics — Analisi quantitativa di portafogli obbligazionari
+            </span>
+            <span>
+              Dati titoli estratti in tempo reale dalle schede tecniche di{' '}
+              <a
+                href="https://www.simpletoolsforinvestors.eu/index.shtml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-emerald-600 dark:text-emerald-400 underline decoration-emerald-600/50 hover:decoration-emerald-600 font-medium transition-colors"
+              >
+                SimpleToolsForInvestors.eu
+              </a>
+            </span>
           </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Flusso Cedolare Annuo Netto
-            </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-              {formatEur(analytics.annualNetCouponEur)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-500 font-mono tabular-nums">
-              Media {formatEur(analytics.monthlyAvgNetCouponEur)} / mese · Lordo{' '}
-              {formatEur(analytics.annualGrossCouponEur, 0)}
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Capitale Investito & Liquidità Residua
-            </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-slate-900">
-              {formatEur(analytics.totalInitialOutlayEur, 0)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-500 font-mono tabular-nums">
-              Residuo non investito: {formatEur(analytics.uninvestedCashEur, 0)}
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="text-xs font-medium text-slate-500">
-              Costi Totali & Fiscalità a Scadenza
-            </div>
-            <div className="mt-1.5 text-2xl font-bold font-mono tabular-nums text-rose-700">
-              -{formatEur(analytics.totalAllCostsAndTaxesEur, 0)}
-            </div>
-            <div className="mt-1.5 text-xs text-slate-500 font-mono tabular-nums">
-              Comm. {formatEur(analytics.totalCommissionsEur, 0)} · Incidenza{' '}
-              {formatNumber(analytics.annualCostDragPercent, 2)}%/anno
-            </div>
-          </div>
-        </section>
-
-        {/* 1. Interactive Capital Distribution & Nominal Purchase Simulator */}
-        <CapitalDistributor
-          analytics={analytics}
-          autoRebalance100={autoRebalance100}
-          onToggleAutoRebalance={handleToggleAutoRebalance}
-          onUpdateWeight={handleUpdateWeight}
-          onUpdateNominal={handleUpdateNominal}
-          onClearManualNominals={handleClearManualNominals}
-          onRemoveHolding={handleRemoveHolding}
-        />
-
-        {/* 2. Holdings Table */}
-        <section id="strumenti" className="scroll-mt-20">
-          <HoldingsTable
-            analytics={analytics}
-            portfolioName={activePortfolio?.name}
-            onUpdatePurchaseDate={handleUpdatePurchaseDate}
-            onEqualizeWeights={handleEqualizeWeights}
-            onUndoEqualize={handleUndoEqualize}
-            canUndoEqualize={previousWeightsBeforeEqualize !== null}
-            onRemoveHolding={handleRemoveHolding}
-            isLoadingInitial={isLoadingInitial}
-          />
-        </section>
-
-        {/* Portfolio Composition Section */}
-        <section id="composizione" className="scroll-mt-20">
-          <CompositionCharts analytics={analytics} />
-        </section>
-
-        {/* Performance & Costs Section */}
-        <section id="rendimenti" className="scroll-mt-20">
-          <PerformanceCostsPanel analytics={analytics} settings={settings} />
-        </section>
-
-        {/* Coupon Schedule Section */}
-        <section id="cedole" className="scroll-mt-20 space-y-6">
-          <CouponCharts analytics={analytics} />
-          <CashflowLedger analytics={analytics} />
-        </section>
-      </main>
-
-      <footer className="border-t border-slate-200 bg-white mt-12">
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <span>
-            Bondlytics — Analisi quantitativa di portafogli obbligazionari
-          </span>
-          <span>
-            Dati titoli estratti in tempo reale dalle schede tecniche di SimpleToolsForInvestors.eu
-          </span>
-        </div>
-      </footer>
+        </footer>
+      </div>
     </div>
   );
 }

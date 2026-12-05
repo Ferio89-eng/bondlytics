@@ -1,0 +1,6 @@
+{
+  "name": "MutuoPro",
+  "description": "Piattaforma di analisi mutui: piani di ammortamento, calcolo TAEG reale, stress test Euribor/IRS, estinzione anticipata e confronto surroga.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

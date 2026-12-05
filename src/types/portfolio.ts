@@ -86,11 +86,11 @@ export interface PortfolioHolding {
 
 export interface PortfolioSettings {
   totalCapital: number;
-  commissionPercent: number; // percent of order value, e.g. 0.19 means 0.19%
+  commissionPercent: number; // expressed in thousandths of a percent (e.g. 0.190%)
   includeBollo: boolean; // 0.20% annual stamp duty
   bolloRatePercent: number; // default 0.20
   roundToMinLot: boolean;
-  fxRates: Record<string, number>; // units of foreign currency per 1 EUR, from the ECB reference rate
+  fxRates: Record<string, number>; // units per 1 EUR, e.g. USD: 1.08
 }
 
 export interface SavedPortfolio {

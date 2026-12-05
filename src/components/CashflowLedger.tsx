@@ -88,13 +88,13 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
   }
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+    <div className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-6 space-y-4">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
         <div>
-          <h3 className="text-base font-semibold text-slate-900">
+          <h3 className="text-base font-semibold text-slate-900 dark:text-white">
             Registro Dettagliato Flussi e Stacchi Cedole
           </h3>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Cronologia completa di cedole lorde, ritenute fiscali, ratei e rimborsi scalati sul capitale investito
           </p>
         </div>
@@ -103,7 +103,7 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
           type="button"
           onClick={handleExportCsv}
           disabled={filteredEvents.length === 0}
-          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 hover:border-slate-300 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 self-start lg:self-auto cursor-pointer"
+          className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-700 hover:border-slate-300 dark:hover:border-slate-600 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 self-start lg:self-auto cursor-pointer"
         >
           <Download className="w-3.5 h-3.5" />
           <span>Esporta CSV</span>
@@ -112,14 +112,14 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
 
       {/* Filters Toolbar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg self-start">
+        <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-lg self-start">
           <button
             type="button"
             onClick={() => setEventFilter('coupons')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               eventFilter === 'coupons'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Solo Cedole
@@ -129,8 +129,8 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
             onClick={() => setEventFilter('redemptions_taxes')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               eventFilter === 'redemptions_taxes'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Rimborsi & Tasse
@@ -140,8 +140,8 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
             onClick={() => setEventFilter('all')}
             className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               eventFilter === 'all'
-                ? 'bg-white text-slate-900 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             Tutti i Flussi
@@ -153,7 +153,7 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
             value={selectedIsin}
             onChange={(e) => setSelectedIsin(e.target.value)}
             aria-label="Filtra per titolo"
-            className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
+            className="px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-700 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600"
           >
             <option value="ALL">Tutti gli strumenti ({uniqueBonds.length})</option>
             {uniqueBonds.map(([isin, desc]) => (
@@ -164,13 +164,13 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
           </select>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cerca data o descrizione..."
-              className="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 w-full sm:w-52"
+              className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-800 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-teal-600/20 focus:border-teal-600 w-full sm:w-52"
             />
           </div>
         </div>
@@ -178,27 +178,27 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
 
       {/* Table */}
       {filteredEvents.length === 0 ? (
-        <div className="py-10 text-center text-sm text-slate-500 border border-dashed border-slate-200 rounded-lg">
+        <div className="py-10 text-center text-sm text-slate-500 dark:text-slate-400 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg">
           Nessun flusso corrispondente ai filtri selezionati.
         </div>
       ) : (
-        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+        <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                 <th className="py-2.5 px-3">Data</th>
                 <th className="py-2.5 px-3">Strumento</th>
                 <th className="py-2.5 px-3">Evento</th>
                 <th className="py-2.5 px-3 text-right">Importo (€)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
               {visibleEvents.map((ev, idx) => (
                 <tr
                   key={`${ev.isoDate}-${ev.isin}-${ev.category}-${idx}`}
-                  className="hover:bg-slate-50/70 transition-colors"
+                  className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
                 >
-                  <td className="py-2 px-3 font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                  <td className="py-2 px-3 font-mono tabular-nums text-slate-600 dark:text-slate-300 whitespace-nowrap">
                     {ev.date}
                   </td>
                   <td className="py-2 px-3">
@@ -207,18 +207,20 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
                         className="w-2 h-2 rounded-sm shrink-0"
                         style={{ backgroundColor: ev.color }}
                       />
-                      <span className="font-medium text-slate-900 truncate max-w-[260px]">
+                      <span className="font-medium text-slate-900 dark:text-white truncate max-w-[260px]">
                         {ev.bondDescription}
                       </span>
-                      <span className="text-[11px] font-mono text-slate-400 hidden sm:inline">
+                      <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 hidden sm:inline">
                         {ev.isin}
                       </span>
                     </div>
                   </td>
-                  <td className="py-2 px-3 text-slate-600">{ev.description}</td>
+                  <td className="py-2 px-3 text-slate-600 dark:text-slate-300">{ev.description}</td>
                   <td
                     className={`py-2 px-3 text-right font-mono tabular-nums font-medium whitespace-nowrap ${
-                      ev.amountEur >= 0 ? 'text-teal-700' : 'text-rose-700'
+                      ev.amountEur >= 0
+                        ? 'text-teal-700 dark:text-teal-400'
+                        : 'text-rose-700 dark:text-rose-400'
                     }`}
                   >
                     {ev.amountEur >= 0 ? '+' : ''}
@@ -228,11 +230,11 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
               ))}
             </tbody>
             <tfoot>
-              <tr className="bg-slate-50 border-t border-slate-200 text-xs font-semibold">
-                <td colSpan={3} className="py-2.5 px-3 text-slate-700">
+              <tr className="bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold">
+                <td colSpan={3} className="py-2.5 px-3 text-slate-700 dark:text-slate-200">
                   Saldo netto flussi filtrati ({filteredEvents.length} movimenti)
                 </td>
-                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900">
+                <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white">
                   {formatEur(filteredTotalEur)}
                 </td>
               </tr>
@@ -246,7 +248,7 @@ export function CashflowLedger({ analytics }: CashflowLedgerProps) {
           <button
             type="button"
             onClick={() => setShowAllRows((prev) => !prev)}
-            className="px-4 py-1.5 text-xs font-medium text-teal-700 hover:text-teal-800 hover:bg-teal-50 rounded-lg transition-colors cursor-pointer"
+            className="px-4 py-1.5 text-xs font-medium text-teal-700 dark:text-teal-400 hover:text-teal-800 dark:hover:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/50 rounded-lg transition-colors cursor-pointer"
           >
             {showAllRows
               ? 'Mostra meno righe'

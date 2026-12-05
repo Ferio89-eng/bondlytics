@@ -115,17 +115,17 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
     <>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Donut Allocation Card Grouped by Issuer */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
-          <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100">
+        <div className="lg:col-span-7 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-6">
+          <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800">
             <div>
-              <h3 className="text-base font-semibold text-slate-900">
+              <h3 className="text-base font-semibold text-slate-900 dark:text-white">
                 Ripartizione Capitale Investito
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Clicca su un emittente per visualizzare il dettaglio dei titoli inclusi
               </p>
             </div>
-            <span className="text-xs font-mono tabular-nums text-slate-500">
+            <span className="text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
               {issuerGroups.length}{' '}
               {issuerGroups.length === 1 ? 'emittente' : 'emittenti'} ·{' '}
               {activeHoldings.length}{' '}
@@ -134,7 +134,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
           </div>
 
           {issuerGroups.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
+            <div className="py-12 text-center text-sm text-slate-500 dark:text-slate-400">
               Nessun capitale allocato. Inserisci almeno un titolo con peso superiore a 0%.
             </div>
           ) : (
@@ -154,7 +154,8 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                       cy={center}
                       r={radius}
                       fill="none"
-                      stroke="#f1f5f9"
+                      stroke="currentColor"
+                      className="text-slate-100 dark:text-slate-800"
                       strokeWidth={strokeWidth}
                     />
                     {segments.map(({ group, dashLength, dashOffset }) => {
@@ -181,15 +182,15 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                     })}
                   </svg>
                   <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4 pointer-events-none">
-                    <span className="text-[11px] font-medium text-slate-500 truncate max-w-[130px]">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[130px]">
                       {hoveredGroup ? hoveredGroup.issuer : 'Investito Netto'}
                     </span>
-                    <span className="text-base font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                    <span className="text-base font-bold font-mono tabular-nums text-slate-900 dark:text-white mt-0.5">
                       {hoveredGroup
                         ? formatEur(hoveredGroup.totalEur, 0)
                         : formatEur(totalInvested, 0)}
                     </span>
-                    <span className="text-[11px] font-mono tabular-nums text-teal-700 mt-0.5">
+                    <span className="text-[11px] font-mono tabular-nums text-teal-700 dark:text-teal-400 mt-0.5">
                       {hoveredGroup
                         ? formatPercent(hoveredGroup.weightPercent, 1)
                         : analytics.uninvestedCashEur > 1
@@ -212,8 +213,8 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                       onClick={() => setSelectedIssuer(group.issuer)}
                       className={`w-full text-left flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border transition-colors cursor-pointer ${
                         isHovered
-                          ? 'bg-slate-50 border-slate-300'
-                          : 'bg-white border-slate-100 hover:border-slate-300 hover:bg-slate-50/70'
+                          ? 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-600'
+                          : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/70 dark:hover:bg-slate-800/70'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -222,10 +223,10 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                           style={{ backgroundColor: group.color }}
                         />
                         <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 truncate">
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
                             {group.issuer}
                           </div>
-                          <div className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums truncate">
                             {group.instrumentCount}{' '}
                             {group.instrumentCount === 1 ? 'titolo' : 'titoli'} ·{' '}
                             {group.isinList.join(', ')}
@@ -233,10 +234,10 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="text-xs font-semibold font-mono tabular-nums text-slate-900">
+                        <div className="text-xs font-semibold font-mono tabular-nums text-slate-900 dark:text-white">
                           {formatPercent(group.weightPercent, 1)}
                         </div>
-                        <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                        <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                           {formatEur(group.totalEur, 0)}
                         </div>
                       </div>
@@ -249,21 +250,21 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
         </div>
 
         {/* Maturity Ladder & Tax Regime Card */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+        <div className="lg:col-span-5 bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl p-6 space-y-6">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">
+            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
               Struttura per Scadenza e Fiscalità
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Esposizione temporale e aliquote estratte dalle schede titolo
             </p>
           </div>
 
           {/* Maturity Buckets */}
           <div className="space-y-3">
-            <div className="text-xs font-semibold text-slate-700">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               Orizzonte Scadenze (Duration Media Netta:{' '}
-              <span className="font-mono tabular-nums text-slate-900">
+              <span className="font-mono tabular-nums text-slate-900 dark:text-white">
                 {analytics.weightedNetDuration.toFixed(2).replace('.', ',')} anni
               </span>
               )
@@ -272,14 +273,14 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
               {maturityBuckets.map((bucket) => (
                 <div key={bucket.label} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-600">{bucket.label}</span>
-                    <span className="font-mono tabular-nums text-slate-900 font-medium">
+                    <span className="text-slate-600 dark:text-slate-300">{bucket.label}</span>
+                    <span className="font-mono tabular-nums text-slate-900 dark:text-white font-medium">
                       {formatEur(bucket.amountEur, 0)} ({formatPercent(bucket.percent, 1)})
                     </span>
                   </div>
-                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                  <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-teal-700 rounded-full transition-all duration-200"
+                      className="h-full bg-teal-700 dark:bg-teal-500 rounded-full transition-all duration-200"
                       style={{ width: `${Math.min(100, bucket.percent)}%` }}
                     />
                   </div>
@@ -288,11 +289,11 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-5 space-y-3">
-            <div className="text-xs font-semibold text-slate-700">
+          <div className="border-t border-slate-100 dark:border-slate-800 pt-5 space-y-3">
+            <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">
               Tassazione Applicata (da SimpleToolsForInvestors)
             </div>
-            <div className="h-2.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+            <div className="h-2.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex">
               {taxRatesBreakdown.map((item, idx) => (
                 <div
                   key={item.rate}
@@ -306,7 +307,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
               ))}
             </div>
             {taxRatesBreakdown.length === 0 ? (
-              <div className="text-xs text-slate-500">
+              <div className="text-xs text-slate-500 dark:text-slate-400">
                 Nessun dato fiscale disponibile.
               </div>
             ) : (
@@ -314,7 +315,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                 {taxRatesBreakdown.map((item, idx) => (
                   <div
                     key={item.rate}
-                    className="flex items-center justify-between border border-slate-100 rounded-lg px-3 py-2"
+                    className="flex items-center justify-between border border-slate-100 dark:border-slate-800 rounded-lg px-3 py-2"
                   >
                     <div className="flex items-center gap-2">
                       <span
@@ -323,11 +324,11 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                           backgroundColor: TAX_COLORS[idx % TAX_COLORS.length],
                         }}
                       />
-                      <span className="text-slate-600">
+                      <span className="text-slate-600 dark:text-slate-300">
                         Aliquota {formatNumber(item.rate, 1)}%
                       </span>
                     </div>
-                    <span className="font-mono tabular-nums font-medium text-slate-900">
+                    <span className="font-mono tabular-nums font-medium text-slate-900 dark:text-white">
                       {formatPercent(item.percent, 1)}
                     </span>
                   </div>
@@ -341,18 +342,18 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
       {/* Issuer Detail Modal ("Maschera") */}
       {selectedGroup && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-[2px]"
           onClick={() => setSelectedIssuer(null)}
           role="dialog"
           aria-modal="true"
           aria-labelledby="issuer-modal-title"
         >
           <div
-            className="bg-white border border-slate-200 rounded-xl shadow-xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden"
+            className="bg-white dark:bg-[#111827] border border-slate-200 dark:border-slate-800/90 rounded-xl shadow-xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+            <div className="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3 min-w-0">
                 <span
                   className="w-3 h-3 rounded-sm shrink-0"
@@ -361,11 +362,11 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                 <div className="min-w-0">
                   <h4
                     id="issuer-modal-title"
-                    className="text-base font-bold text-slate-900 truncate"
+                    className="text-base font-bold text-slate-900 dark:text-white truncate"
                   >
                     Dettaglio Emittente: {selectedGroup.issuer}
                   </h4>
-                  <p className="text-xs text-slate-500 font-mono tabular-nums mt-0.5">
+                  <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
                     {selectedGroup.instrumentCount}{' '}
                     {selectedGroup.instrumentCount === 1 ? 'titolo' : 'titoli'} ·
                     Controvalore {formatEur(selectedGroup.totalEur)} · Peso
@@ -378,7 +379,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                 type="button"
                 onClick={() => setSelectedIssuer(null)}
                 aria-label="Chiudi maschera dettaglio emittente"
-                className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -386,10 +387,10 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
 
             {/* Modal Table matching Strumenti in Portafoglio */}
             <div className="p-6 overflow-auto">
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
+              <div className="overflow-x-auto border border-slate-200 dark:border-slate-800 rounded-lg">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                    <tr className="bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       <th className="py-2.5 px-3 min-w-[230px]">Titolo & ISIN</th>
                       <th className="py-2.5 px-3">Data Acquisto</th>
                       <th className="py-2.5 px-3 text-right">Prezzo</th>
@@ -402,7 +403,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                       <th className="py-2.5 px-3 text-right">Scheda</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 text-xs">
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
                     {selectedGroup.items.map((hc) => {
                       const { holding, effectivePurchaseIsoDate } = hc;
                       const { bond } = holding;
@@ -412,7 +413,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                       return (
                         <tr
                           key={holding.id}
-                          className="hover:bg-slate-50/70 transition-colors"
+                          className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition-colors"
                         >
                           <td className="py-2.5 px-3">
                             <div className="flex items-start gap-2.5">
@@ -421,10 +422,10 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                                 style={{ backgroundColor: holding.color }}
                               />
                               <div className="min-w-0">
-                                <div className="font-semibold text-slate-900 truncate max-w-[260px]">
+                                <div className="font-semibold text-slate-900 dark:text-white truncate max-w-[260px]">
                                   {bond.description}
                                 </div>
-                                <div className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
                                   {bond.isin} · {bond.marketCode} · Tax{' '}
                                   {formatNumber(bond.taxRate, 1)}% · Lotto{' '}
                                   {formatNumber(bond.minLot, 0)} {bond.currency}
@@ -433,48 +434,48 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                             </div>
                           </td>
 
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                          <td className="py-2.5 px-3 font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {displayPurchaseDate}
                           </td>
 
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300 whitespace-nowrap">
                             {formatNumber(bond.settlementPrice, 3)}
                           </td>
 
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                            <div className="text-slate-900 font-medium">
+                            <div className="text-slate-900 dark:text-white font-medium">
                               {formatPercent(holding.weightPercent, 1)}
                             </div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="text-[10px] text-slate-400 dark:text-slate-500">
                               eff. {formatPercent(hc.effectiveWeightPercent, 1)}
                             </div>
                           </td>
 
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 font-medium whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100 font-medium whitespace-nowrap">
                             {formatCurrency(hc.nominalAmountCcy, bond.currency, 0)}
                           </td>
 
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 font-semibold whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-white font-semibold whitespace-nowrap">
                             {formatEur(hc.settlementOutlayEur)}
                           </td>
 
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-rose-700 whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-rose-700 dark:text-rose-400 whitespace-nowrap">
                             {hc.commissionEur > 0
                               ? formatEur(hc.commissionEur)
                               : '€ 0,00'}
                           </td>
 
                           <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                            <span className="text-slate-600">
+                            <span className="text-slate-600 dark:text-slate-300">
                               {formatPercent(bond.grossYield)}
                             </span>
-                            <span className="text-slate-300 mx-1">/</span>
-                            <span className="font-semibold text-teal-700">
+                            <span className="text-slate-300 dark:text-slate-600 mx-1">/</span>
+                            <span className="font-semibold text-teal-700 dark:text-teal-400">
                               {formatPercent(bond.netYield)}
                             </span>
                           </td>
 
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-teal-700 font-semibold whitespace-nowrap">
+                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-teal-700 dark:text-teal-400 font-semibold whitespace-nowrap">
                             {formatEur(hc.annualNetCouponEur)}
                           </td>
 
@@ -484,7 +485,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                               target="_blank"
                               rel="noopener noreferrer"
                               title="Apri scheda su SimpleToolsForInvestors"
-                              className="inline-flex p-1.5 text-slate-500 hover:text-teal-700 hover:bg-teal-50 rounded-md transition-colors"
+                              className="inline-flex p-1.5 text-slate-500 dark:text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 rounded-md transition-colors"
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                             </a>
@@ -494,21 +495,21 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                     })}
                   </tbody>
                   <tfoot>
-                    <tr className="bg-slate-50 border-t border-slate-200 text-xs font-semibold font-mono tabular-nums">
-                      <td className="py-2.5 px-3 font-sans text-slate-700">
+                    <tr className="bg-slate-50 dark:bg-slate-800/80 border-t border-slate-200 dark:border-slate-800 text-xs font-semibold font-mono tabular-nums">
+                      <td className="py-2.5 px-3 font-sans text-slate-700 dark:text-slate-200">
                         Totale {selectedGroup.issuer} ({selectedGroup.instrumentCount}{' '}
                         {selectedGroup.instrumentCount === 1 ? 'titolo' : 'titoli'})
                       </td>
                       <td className="py-2.5 px-3" />
                       <td className="py-2.5 px-3" />
-                      <td className="py-2.5 px-3 text-right text-slate-900">
+                      <td className="py-2.5 px-3 text-right text-slate-900 dark:text-white">
                         {formatPercent(selectedGroup.weightPercent, 1)}
                       </td>
                       <td className="py-2.5 px-3" />
-                      <td className="py-2.5 px-3 text-right text-slate-900">
+                      <td className="py-2.5 px-3 text-right text-slate-900 dark:text-white">
                         {formatEur(selectedGroup.totalEur)}
                       </td>
-                      <td className="py-2.5 px-3 text-right text-rose-700">
+                      <td className="py-2.5 px-3 text-right text-rose-700 dark:text-rose-400">
                         {formatEur(
                           selectedGroup.items.reduce(
                             (s, i) => s + i.commissionEur,
@@ -517,7 +518,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right">
-                        <span className="text-slate-600">
+                        <span className="text-slate-600 dark:text-slate-300">
                           {formatPercent(
                             selectedGroup.totalEur > 0
                               ? selectedGroup.items.reduce(
@@ -530,8 +531,8 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                               : 0
                           )}
                         </span>
-                        <span className="text-slate-300 mx-1">/</span>
-                        <span className="text-teal-700">
+                        <span className="text-slate-300 dark:text-slate-600 mx-1">/</span>
+                        <span className="text-teal-700 dark:text-teal-400">
                           {formatPercent(
                             selectedGroup.totalEur > 0
                               ? selectedGroup.items.reduce(
@@ -545,7 +546,7 @@ export function CompositionCharts({ analytics }: CompositionChartsProps) {
                           )}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 text-right text-teal-700">
+                      <td className="py-2.5 px-3 text-right text-teal-700 dark:text-teal-400">
                         {formatEur(
                           selectedGroup.items.reduce(
                             (s, i) => s + i.annualNetCouponEur,

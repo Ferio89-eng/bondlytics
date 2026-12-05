@@ -5,12 +5,140 @@ import type {
   CashflowCategory,
   CouponScheduleItem,
 } from '../src/types/portfolio.ts';
-import {
-  validateAndCanonicalizeBondUrl,
-  type CanonicalBondTarget,
-} from '../src/utils/bondUrl.ts';
 
-export { validateAndCanonicalizeBondUrl, type CanonicalBondTarget };
+const ALLOWED_HOSTNAMES = new Set([
+  'www.simpletoolsforinvestors.eu',
+  'simpletoolsforinvestors.eu',
+]);
+
+export interface CanonicalBondTarget {
+  bondId: string;
+  marketCode: string;
+  canonicalUrl: string;
+}
+
+/**
+ * Strictly validates a user-provided SimpleToolsForInvestors URL to prevent SSRF.
+ * Only permits details.php or compute.php on simpletoolsforinvestors.eu with numeric bondid.
+ */
+export function validateAndCanonicalizeBondUrl(rawInput: string): CanonicalBondTarget {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    throw new Error('Inserisci un URL valido di simpletoolsforinvestors.eu.');
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+  } catch {
+    throw new Error('Formato URL non valido.');
+  }
+
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Sono consentiti solo URL HTTP o HTTPS.');
+  }
+
+  if (!ALLOWED_HOSTNAMES.has(parsed.hostname.toLowerCase())) {
+    throw new Error(
+      'Dominio non consentito. Inserisci un link da www.simpletoolsforinvestors.eu.'
+    );
+  }
+
+  const normalizedPath = parsed.pathname.toLowerCase();
+  if (normalizedPath !== '/details.php' && normalizedPath !== '/compute.php') {
+    throw new Error(
+      'Il link deve puntare a details.php o compute.php su simpletoolsforinvestors.eu.'
+    );
+  }
+
+  let bondId = '';
+  let marketCode = 'MOT';
+
+  for (const [key, value] of parsed.searchParams.entries()) {
+    const lowerKey = key.toLowerCase();
+    if (lowerKey === 'bondid') {
+      bondId = value.trim();
+    } else if (lowerKey === 'marketcode') {
+      marketCode = value.trim();
+    }
+  }
+
+  if (!/^\d{1,12}$/.test(bondId)) {
+    throw new Error('Parametro bondid mancante o non valido nel link.');
+  }
+
+  if (!/^[A-Za-z0-9_-]{1,20}$/.test(marketCode)) {
+    throw new Error('Parametro marketcode non valido nel link.');
+  }
+
+  const canonicalUrl = `https://www.simpletoolsforinvestors.eu/details.php?bondid=${encodeURIComponent(
+    bondId
+  )}&marketcode=${encodeURIComponent(marketCode)}`;
+
+  return { bondId, marketCode, canonicalUrl };
+}
+
+const ISIN_REGEX = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
+
+export function validateIsin(rawIsin: string): string {
+  const normalized = rawIsin.trim().toUpperCase();
+  if (!ISIN_REGEX.test(normalized)) {
+    throw new Error(`Codice ISIN non valido: "${rawIsin.trim()}".`);
+  }
+  return normalized;
+}
+
+/**
+ * Extracts ISIN -> CanonicalBondTarget mappings from SimpleToolsForInvestors YieldTable HTML.
+ */
+export function parseYieldTableIsinMatches(
+  html: string
+): Map<string, CanonicalBondTarget> {
+  const $ = cheerio.load(html);
+  const matches = new Map<string, CanonicalBondTarget>();
+
+  $('#YieldTable tbody tr, #YieldTable tr').each((_, rowEl) => {
+    const cells = $(rowEl).find('td');
+    if (cells.length < 9) return;
+
+    const rawIsin = $(cells[0]).text().trim().toUpperCase();
+    if (!ISIN_REGEX.test(rawIsin)) return;
+
+    const rawMarket = $(cells[7]).text().trim();
+    const marketCode = /^[A-Za-z0-9_-]{1,20}$/.test(rawMarket)
+      ? rawMarket
+      : 'MOT';
+
+    let bondId = '';
+    $(rowEl)
+      .find('a[href]')
+      .each((__, anchorEl) => {
+        if (bondId) return;
+        const href = $(anchorEl).attr('href') ?? '';
+        const m = href.match(/bondid=(\d{1,12})/i);
+        if (m) {
+          bondId = m[1];
+        }
+      });
+
+    if (!bondId) return;
+
+    const existing = matches.get(rawIsin);
+    if (existing && existing.marketCode === 'MOT' && marketCode !== 'MOT') {
+      return;
+    }
+
+    matches.set(rawIsin, {
+      bondId,
+      marketCode,
+      canonicalUrl: `https://www.simpletoolsforinvestors.eu/details.php?bondid=${encodeURIComponent(
+        bondId
+      )}&marketcode=${encodeURIComponent(marketCode)}`,
+    });
+  });
+
+  return matches;
+}
 
 function parseItalianNumber(raw: string | undefined | null): number {
   if (!raw) return 0;
