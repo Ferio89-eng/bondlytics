@@ -46,7 +46,11 @@ export function resolvePortfoliosDir(serverDir: string): string {
 }
 
 export class PortfolioStore {
-  constructor(private readonly rootDir: string) {}
+  private readonly rootDir: string;
+
+  constructor(rootDir: string) {
+    this.rootDir = rootDir;
+  }
 
   /**
    * Identità della richiesta. Oggi è sempre l’utente locale.
