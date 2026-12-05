@@ -9,6 +9,7 @@ import {
   validateIsin,
 } from './server/bondParser.ts';
 import type { BondData } from './src/types/portfolio.ts';
+import { registerPortfolioRoutes } from './server/portfolioRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -244,7 +245,8 @@ async function fetchBondFromSource(rawUrl: string): Promise<BondData> {
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '8mb' }));
+  registerPortfolioRoutes(app, __dirname);
 
   app.get('/api/health', (_req, res) => {
     res.json({ status: 'ok' });

@@ -46,6 +46,12 @@ import {
   parsePortfolioCsv,
   reconstructImportedPortfolio,
 } from './utils/csvPortfolioImport.ts';
+import {
+  deletePortfolio,
+  fetchPortfolioIndex,
+  savePortfolio,
+  savePortfolioMeta,
+} from './utils/portfolioApi.ts';
 
 const PORTFOLIOS_STORAGE_KEY = 'bondlytics_portfolios_v2';
 const LEGACY_STORAGE_KEY = 'cedolapro_portfolio_state_v1';
@@ -102,6 +108,73 @@ function sanitizeSettings(raw?: Partial<PortfolioSettings>): PortfolioSettings {
 
 function generatePortfolioId(): string {
   return `pf_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function sanitizePortfolioList(raw: SavedPortfolio[]): SavedPortfolio[] {
+  return raw.map((p, idx) => ({
+    id: p.id || `pf_${idx}`,
+    name: p.name || `Portafoglio ${idx + 1}`,
+    updatedAt: p.updatedAt || new Date().toISOString(),
+    holdings: Array.isArray(p.holdings) ? p.holdings : [],
+    settings: sanitizeSettings(p.settings),
+    autoRebalance100:
+      typeof p.autoRebalance100 === 'boolean' ? p.autoRebalance100 : true,
+  }));
+}
+
+function readLegacyBrowserPortfolios(): {
+  portfolios: SavedPortfolio[];
+  activePortfolioId: string;
+} | null {
+  try {
+    const rawV2 = localStorage.getItem(PORTFOLIOS_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as {
+        activePortfolioId?: string;
+        portfolios?: SavedPortfolio[];
+      };
+      if (Array.isArray(parsed.portfolios) && parsed.portfolios.length > 0) {
+        const portfolios = sanitizePortfolioList(parsed.portfolios);
+        const activePortfolioId =
+          parsed.activePortfolioId &&
+          portfolios.some((p) => p.id === parsed.activePortfolioId)
+            ? parsed.activePortfolioId
+            : portfolios[0].id;
+        return { portfolios, activePortfolioId };
+      }
+    }
+
+    const rawLegacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy) as {
+        holdings?: PortfolioHolding[];
+        settings?: Partial<PortfolioSettings>;
+      };
+      if (Array.isArray(parsedLegacy.holdings) && parsedLegacy.holdings.length > 0) {
+        const migrated: SavedPortfolio = {
+          id: 'pf_default',
+          name: 'Portafoglio Principale',
+          updatedAt: new Date().toISOString(),
+          holdings: parsedLegacy.holdings,
+          settings: sanitizeSettings(parsedLegacy.settings),
+          autoRebalance100: true,
+        };
+        return { portfolios: [migrated], activePortfolioId: migrated.id };
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function clearLegacyBrowserPortfolios(): void {
+  try {
+    localStorage.removeItem(PORTFOLIOS_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Il browser può bloccare lo storage.
+  }
 }
 
 function distributeWeightsEvenly(items: PortfolioHolding[]): PortfolioHolding[] {
@@ -167,6 +240,11 @@ export default function App() {
   }, [theme]);
 
   const linkInputRef = useRef<HTMLInputElement>(null);
+  const persistedPortfoliosRef = useRef<Map<string, string>>(new Map());
+  const persistedActiveRef = useRef<string | null>(null);
+  const persistedOrderRef = useRef<string>('');
+  const serverReadyRef = useRef(false);
+  const saveQueueRef = useRef(Promise.resolve());
 
   const activePortfolio = useMemo(
     () => portfolios.find((p) => p.id === activePortfolioId) ?? portfolios[0],
@@ -177,77 +255,69 @@ export default function App() {
   const settings = activePortfolio?.settings ?? DEFAULT_SETTINGS;
   const autoRebalance100 = activePortfolio?.autoRebalance100 ?? true;
 
-  // Hydrate multi-portfolio storage (with legacy single-portfolio migration) or fetch starter bonds
+  function rememberPersisted(list: SavedPortfolio[], activeId: string) {
+    persistedPortfoliosRef.current = new Map(
+      list.map((portfolio) => [portfolio.id, JSON.stringify(portfolio)])
+    );
+    persistedActiveRef.current = activeId;
+    persistedOrderRef.current = list.map((portfolio) => portfolio.id).join('\n');
+    serverReadyRef.current = true;
+  }
+
+  // Carica i portafogli dal server. Se il server è vuoto, migra una sola volta il localStorage.
   useEffect(() => {
     let cancelled = false;
 
+    async function publishLoaded(list: SavedPortfolio[], activeId: string) {
+      if (cancelled) return;
+      rememberPersisted(list, activeId);
+      setPortfolios(list);
+      setActivePortfolioId(activeId);
+      setIsLoadingInitial(false);
+    }
+
     async function init() {
       try {
-        const rawV2 = localStorage.getItem(PORTFOLIOS_STORAGE_KEY);
-        if (rawV2) {
-          const parsedV2 = JSON.parse(rawV2) as {
-            activePortfolioId?: string;
-            portfolios?: SavedPortfolio[];
-          };
-          if (
-            Array.isArray(parsedV2.portfolios) &&
-            parsedV2.portfolios.length > 0
-          ) {
-            const sanitizedList: SavedPortfolio[] = parsedV2.portfolios.map(
-              (p, idx) => ({
-                id: p.id || `pf_${idx}`,
-                name: p.name || `Portafoglio ${idx + 1}`,
-                updatedAt: p.updatedAt || new Date().toISOString(),
-                holdings: Array.isArray(p.holdings) ? p.holdings : [],
-                settings: sanitizeSettings(p.settings),
-                autoRebalance100:
-                  typeof p.autoRebalance100 === 'boolean'
-                    ? p.autoRebalance100
-                    : true,
-              })
-            );
-            setPortfolios(sanitizedList);
-            const targetId =
-              parsedV2.activePortfolioId &&
-              sanitizedList.some((p) => p.id === parsedV2.activePortfolioId)
-                ? parsedV2.activePortfolioId
-                : sanitizedList[0].id;
-            setActivePortfolioId(targetId);
-            setIsLoadingInitial(false);
-            return;
-          }
+        const remote = await fetchPortfolioIndex();
+        if (cancelled) return;
+        if (remote.portfolios.length > 0) {
+          const sanitizedList = sanitizePortfolioList(remote.portfolios);
+          const targetId =
+            remote.activePortfolioId &&
+            sanitizedList.some((p) => p.id === remote.activePortfolioId)
+              ? remote.activePortfolioId
+              : sanitizedList[0].id;
+          clearLegacyBrowserPortfolios();
+          await publishLoaded(sanitizedList, targetId);
+          return;
         }
 
-        // Migrate legacy v1 state if present
-        const rawLegacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-        if (rawLegacy) {
-          const parsedLegacy = JSON.parse(rawLegacy) as {
-            holdings?: PortfolioHolding[];
-            settings?: Partial<PortfolioSettings>;
-          };
-          if (
-            Array.isArray(parsedLegacy.holdings) &&
-            parsedLegacy.holdings.length > 0
-          ) {
-            const migrated: SavedPortfolio = {
-              id: 'pf_default',
-              name: 'Portafoglio Principale',
-              updatedAt: new Date().toISOString(),
-              holdings: parsedLegacy.holdings,
-              settings: sanitizeSettings(parsedLegacy.settings),
-              autoRebalance100: true,
-            };
-            setPortfolios([migrated]);
-            setActivePortfolioId(migrated.id);
-            setIsLoadingInitial(false);
-            return;
+        const legacy = readLegacyBrowserPortfolios();
+        if (legacy) {
+          for (const portfolio of legacy.portfolios) {
+            await savePortfolio(portfolio);
           }
+          await savePortfolioMeta({
+            activePortfolioId: legacy.activePortfolioId,
+            portfolioIds: legacy.portfolios.map((portfolio) => portfolio.id),
+          });
+          clearLegacyBrowserPortfolios();
+          await publishLoaded(legacy.portfolios, legacy.activePortfolioId);
+          return;
         }
-      } catch {
-        // Ignore malformed localStorage
+      } catch (err) {
+        if (!cancelled) {
+          serverReadyRef.current = false;
+          setErrorMessage(
+            err instanceof Error
+              ? err.message
+              : 'Impossibile leggere i portafogli dal server.'
+          );
+          setIsLoadingInitial(false);
+        }
+        return;
       }
 
-      // Fetch real default instruments from simpletoolsforinvestors.eu
       try {
         const res = await fetch('/api/bonds/batch', {
           method: 'POST',
@@ -267,17 +337,19 @@ export default function App() {
               color: PORTFOLIO_PALETTE[idx % PORTFOLIO_PALETTE.length],
             })
           );
-          setPortfolios([
-            {
-              id: 'pf_default',
-              name: 'Portafoglio Principale',
-              updatedAt: new Date().toISOString(),
-              holdings: initialHoldings,
-              settings: sanitizeSettings(),
-              autoRebalance100: true,
-            },
-          ]);
-          setActivePortfolioId('pf_default');
+          const starter: SavedPortfolio = {
+            id: 'pf_default',
+            name: 'Portafoglio Principale',
+            updatedAt: new Date().toISOString(),
+            holdings: initialHoldings,
+            settings: sanitizeSettings(),
+            autoRebalance100: true,
+          };
+          serverReadyRef.current = true;
+          setPortfolios([starter]);
+          setActivePortfolioId(starter.id);
+        } else if (!cancelled) {
+          serverReadyRef.current = true;
         }
       } catch (err) {
         if (!cancelled) {
@@ -286,6 +358,7 @@ export default function App() {
               ? err.message
               : 'Errore nel caricamento iniziale dei titoli.'
           );
+          serverReadyRef.current = true;
         }
       } finally {
         if (!cancelled) {
@@ -300,17 +373,47 @@ export default function App() {
     };
   }, []);
 
-  // Auto-persist all portfolios to localStorage
+  // Ogni modifica viene scritta sui file JSON del server.
   useEffect(() => {
-    if (isLoadingInitial) return;
-    try {
-      localStorage.setItem(
-        PORTFOLIOS_STORAGE_KEY,
-        JSON.stringify({ activePortfolioId, portfolios })
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
+    if (isLoadingInitial || !serverReadyRef.current) return;
+    const snapshot = portfolios;
+    const activeId = activePortfolioId;
+    const timer = window.setTimeout(() => {
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          const previous = persistedPortfoliosRef.current;
+          const next = new Map(
+            snapshot.map((portfolio) => [portfolio.id, JSON.stringify(portfolio)])
+          );
+          for (const portfolio of snapshot) {
+            if (previous.get(portfolio.id) !== next.get(portfolio.id)) {
+              await savePortfolio(portfolio);
+            }
+          }
+          for (const id of previous.keys()) {
+            if (!next.has(id)) {
+              await deletePortfolio(id);
+            }
+          }
+          const order = snapshot.map((portfolio) => portfolio.id).join('\n');
+          if (
+            persistedActiveRef.current !== activeId ||
+            persistedOrderRef.current !== order
+          ) {
+            await savePortfolioMeta({
+              activePortfolioId: activeId,
+              portfolioIds: snapshot.map((portfolio) => portfolio.id),
+            });
+          }
+          persistedPortfoliosRef.current = next;
+          persistedActiveRef.current = activeId;
+          persistedOrderRef.current = order;
+        })
+        .catch(() => {
+          setLastSavedLabel('Errore salvataggio sul server');
+        });
+    }, 400);
+    return () => window.clearTimeout(timer);
   }, [portfolios, activePortfolioId, isLoadingInitial]);
 
   function updateActivePortfolio(
@@ -476,15 +579,7 @@ export default function App() {
       second: '2-digit',
     });
     updateActivePortfolio((p) => ({ ...p, updatedAt: now.toISOString() }));
-    try {
-      localStorage.setItem(
-        PORTFOLIOS_STORAGE_KEY,
-        JSON.stringify({ activePortfolioId, portfolios })
-      );
-      setLastSavedLabel(`Salvato alle ${timeLabel}`);
-    } catch {
-      setLastSavedLabel('Errore salvataggio locale');
-    }
+    setLastSavedLabel(`Salvato alle ${timeLabel}`);
   }
 
   async function handleImportPortfolioCsv(file: File) {
